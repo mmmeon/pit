@@ -248,7 +248,18 @@ enum Part {
     Identity,
     Key,
     Created,
+    /// ssh's one line holding the key's fingerprint and, after it, the
+    /// quoted name: both the key and the identity.
+    Print,
     Other,
+}
+
+/// ssh's fingerprint line split into the fingerprint and the quoted name
+/// after it, if it has one. None for any other line.
+fn split_print(l: &str) -> Option<(&str, &str)> {
+    let t = l.trim();
+    let (fp, rest) = t.split_once(char::is_whitespace).map_or((t, ""), |(a, b)| (a, b.trim()));
+    (is_fingerprint(fp) && (rest.is_empty() || rest.starts_with('"'))).then_some((fp, rest))
 }
 
 fn words(l: &str) -> impl Iterator<Item = &str> {
@@ -272,14 +283,20 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
         Some(i) if lines[..i].iter().any(|l| !l.trim().is_empty()) && lines[i..].iter().any(|l| !l.trim().is_empty()) => i,
         _ => 0,
     };
-    let identity = lines[body..].iter().position(|l| l.trim().starts_with('"')).map(|i| i + body);
+    // The user ID is quoted; ssh's prompt has none, only a fingerprint
+    // (with the name after it if the key has one).
+    let identity = lines[body..]
+        .iter()
+        .position(|l| l.trim().starts_with('"'))
+        .or_else(|| lines[body..].iter().position(|l| split_print(l).is_some()))
+        .map(|i| i + body);
     let part = |i: usize, t: &str| {
         if i < body {
             Part::Note
         } else if t.is_empty() {
             Part::Other
         } else if Some(i) == identity {
-            Part::Identity
+            if split_print(t).is_some() { Part::Print } else { Part::Identity }
         } else if identity.is_some_and(|id| i < id) {
             Part::Intro
         } else if words(t).any(date) {
@@ -300,11 +317,24 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
 pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let parts = parts(desc);
     let of = |p: Part| parts.iter().find(|(q, _)| *q == p).map_or("", |(_, l)| l.trim());
+    let print = parts.iter().find(|(q, _)| *q == Part::Print).and_then(|(_, l)| split_print(l));
+    let identity = print.map_or_else(|| of(Part::Identity), |(_, name)| name);
+    let key = print.map_or_else(|| of(Part::Key), |(fp, _)| fp);
     let mut out: Vec<String> = Vec::new();
     let mut intro_done = false;
     for &(part, line) in &parts {
+        if part == Part::Print {
+            // Whole when both its parts are shown; else only the one.
+            match (show.key, show.identity, split_print(line)) {
+                (true, true, _) => out.push(line.to_string()),
+                (true, false, Some((fp, _))) => out.push(fp.to_string()),
+                (false, true, Some((_, name))) if !name.is_empty() => out.push(name.to_string()),
+                _ => {}
+            }
+            continue;
+        }
         let shown = match part {
-            Part::Note | Part::Other => true,
+            Part::Note | Part::Other | Part::Print => true,
             Part::Intro => show.intro,
             Part::Identity => show.identity,
             Part::Key => show.key,
@@ -315,8 +345,8 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             (Part::Intro, Some(t)) => {
                 if !intro_done {
                     out.push(
-                        t.replace("{identity}", of(Part::Identity).trim_matches('"'))
-                            .replace("{key}", of(Part::Key).trim_end_matches(','))
+                        t.replace("{identity}", identity.trim_matches('"'))
+                            .replace("{key}", key.trim_end_matches(','))
                             .replace("{created}", of(Part::Created).trim_end_matches('.'))
                             .replace("{date}", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
                     );
@@ -357,6 +387,30 @@ mod tests {
         let remote = format!("Note: Request from a remote site.\n\n{desc}");
         assert_eq!(trim_desc(&remote, &Show { identity: false, ..all }, None).lines().next(), Some("Note: Request from a remote site."));
         assert_eq!(trim_desc("No card found.", &Show { intro: false, ..all }, None), "No card found.");
+    }
+
+    #[test]
+    fn trims_ssh_desc() {
+        let fp = "SHA256:xkwLotlAn0n11CS5wQxDJgwquzzGFAcI7qTH0LAY9zM";
+        let desc = format!("Please enter the passphrase for the ssh key\n  {fp} \"User <a@x>\"");
+        let all = Show::default();
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        assert_eq!(trim_desc(&desc, &all, None), desc);
+        assert_eq!(trim_desc(&desc, &Show { intro: true, ..none }, None), "Please enter the passphrase for the ssh key");
+        assert_eq!(trim_desc(&desc, &Show { identity: true, ..none }, None), "\"User <a@x>\"");
+        assert_eq!(trim_desc(&desc, &Show { key: true, ..none }, None), fp);
+        assert_eq!(trim_desc(&desc, &Show { key: true, identity: true, ..none }, None), format!("  {fp} \"User <a@x>\""));
+        assert_eq!(trim_desc(&desc, &none, None), "");
+        // A key with no name: nothing for the identity to show.
+        let bare = format!("Please enter the passphrase for the ssh key\n  {fp}");
+        assert_eq!(trim_desc(&bare, &Show { identity: true, ..none }, None), "");
+        assert_eq!(trim_desc(&bare, &Show { key: true, ..none }, None), fp);
+        // The intro replaced, as for gpg's.
+        let show = Show { intro: true, key: true, ..none };
+        assert_eq!(trim_desc(&desc, &show, Some("Unlock {identity}")), format!("Unlock User <a@x>\n{fp}"));
+        // With gpg-agent's note ahead of it.
+        let remote = format!("Note: Request from a remote site.\n\n{desc}");
+        assert_eq!(trim_desc(&remote, &Show { intro: true, ..none }, None), "Note: Request from a remote site.\n\nPlease enter the passphrase for the ssh key");
     }
 
     #[test]
