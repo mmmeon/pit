@@ -230,13 +230,20 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Puts `name` next to the fingerprint in `desc`, or on a line of its own.
-/// It's quoted the way gpg quotes user IDs, so the line style picks it up.
+/// Puts `name` next to the fingerprint in `desc`, or on a line of its own:
+/// for a card, after the text ahead of the card's details, so those (and
+/// scdaemon's remaining attempts) aren't taken for the intro. It's quoted
+/// the way gpg quotes user IDs, so the line style picks it up.
 pub fn add_name(desc: &str, name: &str) -> String {
     let mut lines: Vec<String> = desc.lines().map(String::from).collect();
-    match lines.iter_mut().find(|l| is_fingerprint(l.trim())) {
-        Some(line) => line.push_str(&format!(" \"{name}\"")),
-        None => lines.push(format!("\"{name}\"")),
+    let quoted = format!("\"{name}\"");
+    if let Some(line) = lines.iter_mut().find(|l| is_fingerprint(l.trim())) {
+        line.push_str(&format!(" {quoted}"));
+    } else if let Some(i) = lines.iter().position(|l| l.trim().replace('\u{1f}', "").starts_with("Number:")) {
+        let at = (0..i).rev().find(|&j| !lines[j].trim().is_empty()).map_or(0, |j| j + 1);
+        lines.insert(at, quoted);
+    } else {
+        lines.push(quoted);
     }
     lines.join("\n")
 }
@@ -278,9 +285,17 @@ fn date(w: &str) -> bool {
 /// ID. gpg-agent's note is ahead of a blank line.
 fn parts(desc: &str) -> Vec<(Part, &str)> {
     let lines: Vec<&str> = desc.lines().collect();
-    // The note, if any: up to the first blank line, with more after it.
+    // The note, if any: up to the first blank line, with more after it,
+    // and no user ID in it (a card's prompt has a blank line after it).
+    let quoted = |l: &&str| l.trim().starts_with('"') || split_print(l).is_some_and(|(_, n)| !n.is_empty());
     let body = match lines.iter().position(|l| l.trim().is_empty()) {
-        Some(i) if lines[..i].iter().any(|l| !l.trim().is_empty()) && lines[i..].iter().any(|l| !l.trim().is_empty()) => i,
+        Some(i)
+            if lines[..i].iter().any(|l| !l.trim().is_empty())
+                && !lines[..i].iter().any(quoted)
+                && lines[i..].iter().any(|l| !l.trim().is_empty()) =>
+        {
+            i
+        }
         _ => 0,
     };
     // The user ID is quoted; ssh's prompt has none, only a fingerprint
@@ -545,6 +560,20 @@ mod tests {
         assert_eq!(card_number("Please unlock the card\n\nNumber: 4 123 456\nHolder: ").as_deref(), Some("4123456"));
         assert_eq!(card_number("Please unlock the card\n\nHolder: x"), None);
         assert_eq!(card_number("Please unlock the card\n\nNumber: 0006 zz"), None);
+    }
+
+    #[test]
+    fn card_details_and_attempts_stay() {
+        let desc = "Please unlock the card\n\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2";
+        let named = add_name(desc, "User <a@x>");
+        assert_eq!(named, "Please unlock the card\n\"User <a@x>\"\n\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2");
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        assert_eq!(trim_desc(&named, &none, None), "\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2");
+        assert!(trim_desc(&named, &Show::default(), Some("Card for {identity}")).starts_with("Card for User <a@x>\n\"User <a@x>\"\n"));
+        // Behind gpg-agent's note on a remote request.
+        let remote = format!("Note: Request from a remote site.\n\n{named}");
+        assert_eq!(trim_desc(&remote, &none, None).lines().next(), Some("Note: Request from a remote site."));
+        assert!(trim_desc(&remote, &none, None).ends_with("Remaining attempts: 2"));
     }
 
     #[test]
