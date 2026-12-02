@@ -1,0 +1,68 @@
+# echo: what typing shows
+#   marker - fixed length, changes on every keypress
+#   dots --- a dot per character
+#   none --- nothing
+echo = "marker"
+
+# origin: how the requesting command is named
+#   short - the program, and its subcommand if known
+#   full -- the whole command line, which might hold secrets
+origin = "short"
+
+# pending: a prompt with nowhere to be asked
+#   never - fails
+#   wait -- waits for `pit answer`
+pending = "never"
+
+# intro: replaces gpg's text before the quoted user ID; empty = gpg's
+#   {identity} - the user ID
+#   {key} ------ the key's length, algorithm and ID
+#   {created} -- gpg's "created" text
+#   {date} ----- the created date alone
+# Any other {name} stays as written. Pair with show to avoid repeats:
+#   intro = "says hi {identity}"
+#   show  = "origin intro"
+intro = ''
+
+# show: the parts of a prompt shown; empty = none of them
+#   origin --- requesting program
+#   intro ---- gpg's line before the user ID, or yours
+#   identity - the quoted user ID
+#   key ------ key type and size
+#   created -- when the key was created
+show = "origin intro identity key created"
+
+# hook: command run when a prompt opens and closes; empty = none
+# A path or inline script, run by sh in the background with:
+#   PIT_EVENT -------- open or close
+#   PIT_TITLE -------- title of the prompt
+#   PIT_ORIGIN ------- requesting program, as in the title
+#   PIT_ORIGIN_GUESS - 1 when the origin is a guess, behind a proxy
+#   PIT_WHERE -------- "popup <client tty>", "inline <tty>",
+#                      "gui <program>" or "pending"
+# The passphrase is never passed.
+hook = ''
+
+[tmux]
+
+# style: how the popup looks
+#   bar -- along the bottom of the client
+#   box -- centered, sized to fit
+#   line - centered and compact, description summed up in the title
+style = "bar"
+
+# inline: asking in a pane instead of the popup
+#   auto -- in place, when the asking command is in the pane's
+#           foreground and nothing full-screen shows there
+#   never - always the popup
+inline = "auto"
+
+[gui]
+
+# pinentry: graphical pinentry, used only with a display; empty = none
+pinentry = ''
+
+# order: when the graphical pinentry is used
+#   last -- only when there's nowhere else to ask
+#   first - whenever it can be
+order = "last"
