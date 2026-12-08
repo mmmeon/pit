@@ -392,8 +392,9 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
 /// `desc` without the parts of gpg's description `show` leaves out, and
 /// with its intro replaced by `intro`, if given, where {identity}, {key}
 /// and {created} stand for those parts, {name}, {comment} and {address} for
-/// the pieces of the identity, and {date} for the created date. gpg-agent's
-/// note, and anything not one of these parts, stays.
+/// the pieces of the identity, and {date} for the created date (see `fill`
+/// for optional `[...]` groups). gpg-agent's note, and anything not one of
+/// these parts, stays.
 pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let parts = parts(desc);
     let of = |p: Part| parts.iter().find(|(q, _)| *q == p).map_or("", |(_, l)| l.trim());
@@ -430,15 +431,18 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             _ if !shown => {}
             (Part::Intro, Some(t)) => {
                 if !intro_done {
-                    out.push(
-                        t.replace("{identity}", identity)
-                            .replace("{name}", name)
-                            .replace("{comment}", id_comment)
-                            .replace("{address}", address)
-                            .replace("{key}", key.trim_end_matches([',', '，']))
-                            .replace("{created}", of(Part::Created).trim_end_matches(['.', '。']))
-                            .replace("{date}", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
-                    );
+                    out.push(fill(
+                        t,
+                        &[
+                            ("identity", identity),
+                            ("name", name),
+                            ("comment", id_comment),
+                            ("address", address),
+                            ("key", key.trim_end_matches([',', '，'])),
+                            ("created", of(Part::Created).trim_end_matches(['.', '。'])),
+                            ("date", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
+                        ],
+                    ));
                     intro_done = true;
                 }
             }
@@ -446,6 +450,66 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
         }
     }
     out.join("\n")
+}
+
+/// `template` with each {placeholder} named in `values` replaced by its value,
+/// in one pass, so a value is never itself filled in. A `[...]` group is left
+/// out when one of the placeholders in it is empty; `|` splits a group into
+/// branches, of which the first with none empty is shown, so `[{a}|{b}|none]`
+/// falls back in turn. Groups nest. A backslash makes the next `\`, `[`, `]`,
+/// `|`, `{` or `}` literal; before anything else it stays. An unclosed `[`, a
+/// `]` or `|` outside a group, and any other {name} stay as written, and the
+/// last does not count towards a group.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    // Each open group's branches: their text so far, and whether a placeholder
+    // in them was empty. The outermost has one branch and never closes.
+    let mut groups: Vec<Vec<(String, bool)>> = vec![vec![(String::new(), false)]];
+    let mut rest = template;
+    while let Some(c) = rest.chars().next() {
+        let depth = groups.len();
+        let branches = groups.last_mut().expect("the outermost group stays");
+        let top = branches.last_mut().expect("a group has a branch");
+        if let Some(e @ ('\\' | '[' | ']' | '|' | '{' | '}')) = rest.strip_prefix('\\').and_then(|r| r.chars().next()) {
+            top.0.push(e);
+            rest = &rest[1 + e.len_utf8()..];
+            continue;
+        }
+        let value = (c == '{')
+            .then(|| rest[1..].split_once('}'))
+            .flatten()
+            .and_then(|(w, _)| values.iter().find(|(k, _)| *k == w).map(|(_, v)| (w.len() + 2, *v)));
+        match (c, value) {
+            ('{', Some((len, v))) => {
+                top.0 += v;
+                top.1 |= v.is_empty();
+                rest = &rest[len..];
+                continue;
+            }
+            ('[', _) => groups.push(vec![(String::new(), false)]),
+            ('|', _) if depth > 1 => branches.push((String::new(), false)),
+            (']', _) if depth > 1 => {
+                let closed = groups.pop().expect("more than one");
+                if let Some((text, _)) = closed.into_iter().find(|(_, empty)| !empty) {
+                    let outer = groups.last_mut().and_then(|g| g.last_mut()).expect("the outermost group stays");
+                    outer.0 += &text;
+                }
+            }
+            _ => top.0.push(c),
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    // Unclosed groups are literal, as filled.
+    while let Some(branches) = groups.pop() {
+        let text = branches.into_iter().map(|(t, _)| t).collect::<Vec<_>>().join("|");
+        match groups.last_mut().and_then(|g| g.last_mut()) {
+            Some(outer) => {
+                outer.0.push('[');
+                outer.0 += &text;
+            }
+            None => return text,
+        }
+    }
+    unreachable!("the outermost group returns")
 }
 
 fn is_fingerprint(s: &str) -> bool {
@@ -593,6 +657,46 @@ mod tests {
         let desc = "Unlock:\n\"Ann Lee (work) <a@x>\"\nID 3AA5C34371567BD2";
         let show = Show { identity: false, key: false, ..Show::default() };
         assert_eq!(trim_desc(desc, &show, Some("{name}|{comment}|{address}")), "Ann Lee|work|a@x");
+        let bare = "Unlock:\n\"Ann Lee\"\nID 3AA5C34371567BD2";
+        assert_eq!(trim_desc(bare, &show, Some("{name}[ ({comment})][ <{address}>]")), "Ann Lee");
+    }
+
+    #[test]
+    fn fills_templates() {
+        let v = [("name", "Ann"), ("comment", ""), ("address", "a@x"), ("odd", "{name}")];
+        for (t, want) in [
+            ("{name}[ ({comment})][ <{address}>]", "Ann <a@x>"),
+            // Dropped when any placeholder in it is empty.
+            ("[{name} {comment}]", ""),
+            // Unknown placeholders are literal and do not count.
+            ("[{name} {other}]", "Ann {other}"),
+            ("[{other}]", "{other}"),
+            // Nested: only the inner group goes.
+            ("[{name}[ ({comment})] here]", "Ann here"),
+            (r"\[{name}\]", "[Ann]"),
+            (r"[\[{name}\]]", "[Ann]"),
+            (r"\{name}", "{name}"),
+            (r"[a\|b {name}|c]", "a|b Ann"),
+            (r"a\\[{comment}]", r"a\"),
+            (r"C:\x \", r"C:\x \"),
+            ("[{name}]]", "Ann]"),
+            ("[unclosed {name}", "[unclosed Ann"),
+            ("[a [b {name}", "[a [b Ann"),
+            ("stray ] and { and {name", "stray ] and { and {name"),
+            // A value is not filled in again.
+            ("{odd}", "{name}"),
+            ("é[ {address}]", "é a@x"),
+            // Branches: the first with none empty.
+            ("[on {comment}|no comment]", "no comment"),
+            ("[{comment}|{address}|none]", "a@x"),
+            ("[{comment}|{other}]", "{other}"),
+            ("[{comment}|]", ""),
+            ("[{comment}]|[{name}]", "|Ann"),
+            ("[{comment}|[{comment}|x]]", "x"),
+            ("[{comment}|a", "[|a"),
+        ] {
+            assert_eq!(fill(t, &v), want, "{t}");
+        }
     }
 
     #[test]

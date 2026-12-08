@@ -22,7 +22,12 @@ pending = "never"
 #   {key} ------ the key's length, algorithm and ID
 #   {created} -- gpg's "created" text
 #   {date} ----- the created date alone
-# A piece the user ID lacks is left empty.
+# A piece the user ID lacks is left empty. Text in [ ] is left out when
+# a placeholder in it is empty, and | in it gives fallbacks, the first
+# with none empty shown. A \ makes the next \ [ ] | { or } literal; in
+# double quotes write it \\, so single quotes are easier:
+#   intro = 'for {name}[ ({comment})][, created {date}|, undated]'
+#   intro = 'for [{name}|{address}|someone] \[{key}\]'
 # Any other {name} stays as written. Pair with show to avoid repeats:
 #   intro = "says hi {identity}"
 #   show  = "origin intro"

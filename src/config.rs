@@ -386,6 +386,9 @@ mod tests {
         assert_eq!(Config::parse("show = \"\"").show, none);
         assert_eq!(Config::parse("intro = 'Unlock {identity}'").intro.as_deref(), Some("Unlock {identity}"));
         assert_eq!(Config::parse("intro = ' '").intro, None);
+        // A template's escapes, as written in either quotes.
+        assert_eq!(Config::parse(r"intro = '\[{key}\]'").intro.as_deref(), Some(r"\[{key}\]"));
+        assert_eq!(Config::parse(r#"intro = "\\[{key}\\]""#).intro.as_deref(), Some(r"\[{key}\]"));
     }
 
     #[test]
