@@ -260,6 +260,10 @@ enum Part {
     Print,
     /// The key's comment, in parentheses under ssh's fingerprint.
     Comment,
+    /// A card's details: "Number: ...", then "Holder: ", "Counter: ".
+    Card,
+    /// "Remaining attempts: 2".
+    Attempts,
     Other,
 }
 
@@ -367,11 +371,20 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
         .position(|l| opens_quote(l))
         .or_else(|| lines[body..].iter().position(|l| split_print(l).is_some()))
         .map(|i| i + body);
+    // The card's details: the Number line and the fields after it.
+    let card = lines.iter().position(|l| clean(l).starts_with("Number:")).map(|i| {
+        let n = lines[i + 1..].iter().take_while(|l| card_field(l).is_some()).count();
+        i..=i + n
+    });
     let part = |i: usize, t: &str| {
         if i < body {
             Part::Note
         } else if t.is_empty() {
             Part::Other
+        } else if card.as_ref().is_some_and(|c| c.contains(&i)) {
+            Part::Card
+        } else if t.starts_with("Remaining attempts:") {
+            Part::Attempts
         } else if t.starts_with('(') && t.ends_with(')') && i > 0 && split_print(lines[i - 1]).is_some() {
             Part::Comment
         } else if Some(i) == identity {
@@ -389,10 +402,25 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
     lines.iter().enumerate().map(|(i, l)| (part(i, l.trim()), *l)).collect()
 }
 
+/// A line without scdaemon's unit separators, trimmed.
+fn clean(l: &str) -> String {
+    l.trim().replace('\u{1f}', "")
+}
+
+/// A "Label: value" line in a card's details, with a short label; the value
+/// may be empty.
+fn card_field(l: &str) -> Option<(String, String)> {
+    let l = clean(l);
+    let (label, value) = l.split_once(':')?;
+    let short = (1..=2).contains(&label.split_whitespace().count());
+    short.then(|| (label.trim().to_string(), value.trim().to_string()))
+}
+
 /// `desc` without the parts of gpg's description `show` leaves out, and
 /// with its intro replaced by `intro`, if given, where {identity}, {key}
 /// and {created} stand for those parts, {name}, {comment} and {address} for
-/// the pieces of the identity, and {date} for the created date (see `fill`
+/// the pieces of the identity, {date} for the created date, {card} for a
+/// card's number and {attempts} for the PIN tries it has left (see `fill`
 /// for optional `[...]` groups). gpg-agent's note, and anything not one of
 /// these parts, stays.
 pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
@@ -405,6 +433,9 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let identity = quoted_name(line).unwrap_or(comment);
     let (name, id_comment, address) = split_id(identity);
     let key = print.map_or_else(|| of(Part::Key), |(fp, _)| fp);
+    let card = of(Part::Card).replace('\u{1f}', "");
+    let card = card.split_once(':').map_or("", |(_, n)| n.trim());
+    let attempts = of(Part::Attempts).split_once(':').map_or("", |(_, n)| n.trim());
     let mut out: Vec<String> = Vec::new();
     let mut intro_done = false;
     for &(part, line) in &parts {
@@ -426,6 +457,9 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             Part::Comment => show.identity && line.trim() != "()",
             Part::Key => show.key,
             Part::Created => show.created,
+            // A detail with no value, such as an unset holder, says nothing.
+            Part::Card => show.card && card_field(line).is_none_or(|(_, v)| !v.is_empty()),
+            Part::Attempts => show.attempts,
         };
         match (part, intro) {
             _ if !shown => {}
@@ -441,6 +475,8 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
                             ("key", key.trim_end_matches([',', '，'])),
                             ("created", of(Part::Created).trim_end_matches(['.', '。'])),
                             ("date", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
+                            ("card", card),
+                            ("attempts", attempts),
                         ],
                     ));
                     intro_done = true;
@@ -527,7 +563,7 @@ mod tests {
         let desc = "Please enter the passphrase to unlock the OpenPGP secret key:\n\"User <a@x>\"\n255-bit EDDSA key, ID 3AA5C34371567BD2,\ncreated 2024-03-01.\n";
         let all = Show::default();
         let only = |f: fn(&mut Show)| {
-            let mut s = Show { origin: false, intro: false, identity: false, key: false, created: false };
+            let mut s = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
             f(&mut s);
             trim_desc(desc, &s, None)
         };
@@ -544,7 +580,7 @@ mod tests {
 
     #[test]
     fn knows_the_key_line_in_any_keyid_format() {
-        let show = Show { identity: true, intro: false, key: false, created: false, origin: false };
+        let show = Show { identity: true, intro: false, key: false, created: false, origin: false, card: false, attempts: false };
         for id in ["3AA5C34371567BD2", "0x3AA5C34371567BD2", "0x71567BD2"] {
             let desc = format!("Unlock:\n\"User <a@x>\"\n4096-bit RSA key, ID {id},\ncreated 2024-03-01.");
             assert_eq!(trim_desc(&desc, &show, None), "\"User <a@x>\"", "{id}");
@@ -553,7 +589,7 @@ mod tests {
 
     #[test]
     fn knows_translated_quotes() {
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
         for (open, close) in [("“", "”"), ("„", "“"), ("„", "”"), ("«", "»"), ("«\u{a0}", "\u{a0}»"), ("»", "«")] {
             let id = format!("{open}User <a@x>{close}");
             let desc = format!("Unlock:\n{id}\n4096-bit RSA key, ID 3AA5C34371567BD2,\ncreated 2024-03-01.");
@@ -567,7 +603,7 @@ mod tests {
     #[test]
     fn knows_parts_beside_chinese_punctuation() {
         let desc = "请输入：\n\"/CN=U\"\nS/N 01，ID 0x1234ABCD，\n创建于 2024-03-01，过期于 2026-03-01。";
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
         assert_eq!(trim_desc(desc, &none, None), "");
         let show = Show { intro: true, ..none };
         assert_eq!(trim_desc(desc, &show, Some("{key}|{date}")), "S/N 01，ID 0x1234ABCD|2024-03-01");
@@ -577,7 +613,7 @@ mod tests {
     #[test]
     fn ssh_comment_is_the_identity() {
         let fp = "SHA256:xkwLotlAn0n11CS5wQxDJgwquzzGFAcI7qTH0LAY9zM";
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
         let identity = Show { identity: true, ..none };
         let intro = Show { intro: true, ..none };
         let desc = format!("Please enter the passphrase for the ssh key\n  {fp}\n  (me@host)");
@@ -603,7 +639,7 @@ mod tests {
         let fp = "SHA256:xkwLotlAn0n11CS5wQxDJgwquzzGFAcI7qTH0LAY9zM";
         let desc = format!("Please enter the passphrase for the ssh key\n  {fp} \"User <a@x>\"");
         let all = Show::default();
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
         assert_eq!(trim_desc(&desc, &all, None), desc);
         assert_eq!(trim_desc(&desc, &Show { intro: true, ..none }, None), "Please enter the passphrase for the ssh key");
         assert_eq!(trim_desc(&desc, &Show { identity: true, ..none }, None), "\"User <a@x>\"");
@@ -819,17 +855,26 @@ mod tests {
     }
 
     #[test]
-    fn card_details_and_attempts_stay() {
+    fn card_details_and_attempts_are_parts() {
         let desc = "Please unlock the card\n\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2";
         let named = add_name(desc, "User <a@x>");
         assert_eq!(named, "Please unlock the card\n\"User <a@x>\"\n\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2");
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
-        assert_eq!(trim_desc(&named, &none, None), "\nNumber\u{1f}: 0006 30774964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2");
-        assert!(trim_desc(&named, &Show::default(), Some("Card for {identity}")).starts_with("Card for User <a@x>\n\"User <a@x>\"\n"));
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
+        assert_eq!(trim_desc(&named, &none, None), "\n");
+        // The empty holder is left out.
+        let all = Show::default();
+        assert_eq!(trim_desc(&named, &all, None), "Please unlock the card\n\"User <a@x>\"\n\nNumber\u{1f}: 0006 30774964\nCounter\u{1f}: 12\n\nRemaining attempts: 2");
+        assert_eq!(trim_desc(&named, &Show { card: true, ..none }, None), "\nNumber\u{1f}: 0006 30774964\nCounter\u{1f}: 12\n");
+        assert_eq!(trim_desc(&named, &Show { attempts: true, ..none }, None), "\n\nRemaining attempts: 2");
+        let intro = Some("Card {card} for {identity}[, {attempts} tries left]");
+        assert!(trim_desc(&named, &all, intro).starts_with("Card 0006 30774964 for User <a@x>, 2 tries left\n"));
+        // Unnamed, and with no attempts line.
+        let plain = "Please unlock the card\n\nNumber: 30 774 964\nHolder: \n";
+        assert_eq!(trim_desc(plain, &Show { card: false, ..all }, None), "Please unlock the card\n");
         // Behind gpg-agent's note on a remote request.
         let remote = format!("Note: Request from a remote site.\n\n{named}");
         assert_eq!(trim_desc(&remote, &none, None).lines().next(), Some("Note: Request from a remote site."));
-        assert!(trim_desc(&remote, &none, None).ends_with("Remaining attempts: 2"));
+        assert!(trim_desc(&remote, &all, None).ends_with("Remaining attempts: 2"));
     }
 
     #[test]

@@ -22,6 +22,8 @@ pending = "never"
 #   {key} ------ the key's length, algorithm and ID
 #   {created} -- gpg's "created" text
 #   {date} ----- the created date alone
+#   {card} ----- a card's number
+#   {attempts} - the PIN tries a card has left
 # A piece the user ID lacks is left empty. Text in [ ] is left out when
 # a placeholder in it is empty, and | in it gives fallbacks, the first
 # with none empty shown. A \ makes the next \ [ ] | { or } literal; in
@@ -39,7 +41,9 @@ intro = ''
 #   identity - the quoted user ID, or an ssh key's comment
 #   key ------ key type and size
 #   created -- when the key was created
-show = "origin intro identity key created"
+#   card ----- a card's number, holder and counter; an empty one is dropped
+#   attempts - the PIN tries a card has left
+show = "origin intro identity key created card attempts"
 
 # hook: command run when a prompt opens and closes; empty = none
 # A path or inline script, run by sh in the background with:

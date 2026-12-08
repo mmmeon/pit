@@ -5,7 +5,7 @@
 //!   origin = "short"      # short|full, the command named in the title
 //!   hook = '<command>'    # run on a prompt opening and closing
 //!   pending = "never"     # never|wait, for `pit answer` when there's nowhere to ask
-//!   show = "origin intro identity key created"  # the parts of a prompt shown
+//!   show = "origin intro identity key created card attempts"  # the parts of a prompt shown
 //!   intro = "<text>"      # in place of gpg's intro, with placeholders (see config.toml)
 //!   [tmux]
 //!   style = "bar"         # bar|box|line, for the popup
@@ -63,11 +63,15 @@ pub struct Show {
     pub key: bool,
     /// When the key was created.
     pub created: bool,
+    /// A card's number, holder and signature counter.
+    pub card: bool,
+    /// The PIN tries a card has left.
+    pub attempts: bool,
 }
 
 impl Default for Show {
     fn default() -> Show {
-        Show { origin: true, intro: true, identity: true, key: true, created: true }
+        Show { origin: true, intro: true, identity: true, key: true, created: true, card: true, attempts: true }
     }
 }
 
@@ -77,7 +81,7 @@ impl Show {
     fn parse(s: &str) -> Show {
         let names: Vec<&str> = s.split([' ', '\t', ',']).filter(|n| !n.is_empty()).collect();
         let has = |n: &str| names.contains(&n);
-        Show { origin: has("origin"), intro: has("intro"), identity: has("identity"), key: has("key"), created: has("created") }
+        Show { origin: has("origin"), intro: has("intro"), identity: has("identity"), key: has("key"), created: has("created"), card: has("card"), attempts: has("attempts") }
     }
 }
 
@@ -381,8 +385,8 @@ mod tests {
     fn show() {
         assert_eq!(Config::parse("").show, Show::default());
         let c = Config::parse("show = \"identity, key  bogus\"\n");
-        assert_eq!(c.show, Show { origin: false, intro: false, identity: true, key: true, created: false });
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        assert_eq!(c.show, Show { origin: false, intro: false, identity: true, key: true, created: false, card: false, attempts: false });
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
         assert_eq!(Config::parse("show = \"\"").show, none);
         assert_eq!(Config::parse("intro = 'Unlock {identity}'").intro.as_deref(), Some("Unlock {identity}"));
         assert_eq!(Config::parse("intro = ' '").intro, None);
