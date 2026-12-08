@@ -408,9 +408,20 @@ fn input_width(req: &Request) -> usize {
 /// continues on the next.
 fn phrases(paras: &[&str]) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
+    let mut after_field = false;
     for p in paras {
+        // gpg's card details ("Number: 30 774 964", "Holder: "): each its
+        // own part, and one with no value is dropped.
+        if let Some((label, value)) = field(p) {
+            if !value.is_empty() {
+                parts.push(format!("{label}: {value}"));
+            }
+            after_field = true;
+            continue;
+        }
+        let joins = !std::mem::take(&mut after_field);
         match parts.last_mut() {
-            Some(last) if !last.ends_with([':', ',', '.', ';', '!', '?', '"']) => {
+            Some(last) if joins && !last.ends_with([':', ',', '.', ';', '!', '?', '"']) => {
                 last.push(' ');
                 last.push_str(p);
             }
@@ -420,13 +431,28 @@ fn phrases(paras: &[&str]) -> Vec<String> {
     parts
 }
 
+/// A "Label: value" line with a one- or two-word label, as gpg lists a
+/// card's details; the value may be empty.
+fn field(l: &str) -> Option<(&str, &str)> {
+    let (label, value) = l.split_once(':')?;
+    let label = label.trim_end_matches('\u{1f}').trim();
+    let n = label.split_whitespace().count();
+    let plain = label.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '-');
+    let capital = label.chars().next().is_some_and(char::is_uppercase);
+    (n > 0 && n <= 2 && plain && capital).then(|| (label, value.trim()))
+}
+
 /// The user ID gpg quotes in its descriptions, else the first phrase.
 fn summary(paras: &[&str]) -> Option<String> {
     let all = paras.join("\n");
     if let Some(quoted) = gpg::quoted_name(&all) {
         return Some(quoted.to_string());
     }
-    phrases(paras).first().map(|p| p.trim_end_matches(':').to_string())
+    // The first phrase, with the card details that follow it.
+    let parts = phrases(paras);
+    let first = parts.first()?.trim_end_matches(':');
+    let fields = parts[1..].iter().take_while(|p| field(p).is_some()).map(String::as_str);
+    Some(std::iter::once(first).chain(fields).collect::<Vec<_>>().join(" · "))
 }
 
 /// The description's first paragraph, when a blank line sets it apart from
@@ -1198,6 +1224,9 @@ mod tests {
         assert_eq!(summary(&paras).as_deref(), Some("User <a@x>"));
         assert_eq!(summary(&["Enter new", "passphrase:"]).as_deref(), Some("Enter new passphrase"));
         assert_eq!(summary(&[]), None);
+        // Card fields stand apart, and an empty one is left out.
+        let card = ["\"a-smol\"", "Number\u{1f}: 30 774 964", "Holder\u{1f}:", "Counter: 3"];
+        assert_eq!(phrases(&card), ["\"a-smol\"", "Number: 30 774 964", "Counter: 3"]);
     }
 
     #[test]
@@ -1283,7 +1312,7 @@ mod tests {
         assert_eq!(layout(&remote, 60).title, " Unlock key · Note: Request from a remote site.… · ssh @ w… ");
         // A summary that starts with the lead names it once.
         let card = Request { desc: "Please unlock the card\n\nNumber: 30 774 964".into(), ..full_request() };
-        assert_eq!(layout(&card, 200).title, " Unlock key · Please unlock the card Number: 30 774 964 ");
+        assert_eq!(layout(&card, 200).title, " Unlock key · Please unlock the card · Number: 30 774 964 ");
     }
 
     #[test]
