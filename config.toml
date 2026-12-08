@@ -24,6 +24,9 @@ pending = "never"
 #   {date} ----- the created date alone
 #   {card} ----- a card's number
 #   {attempts} - the PIN tries a card has left
+# The intro is replaced only on a prompt naming a key; on a card's, that
+# needs pit to have found the card's key, so {card} and {attempts} are
+# left as gpg's text on a card it can't name.
 # A piece the user ID lacks is left empty. Text in [ ] is left out when
 # a placeholder in it is empty, and | in it gives fallbacks, the first
 # with none empty shown. A \ makes the next \ [ ] | { or } literal; in
@@ -41,9 +44,12 @@ intro = ''
 #   identity - the quoted user ID, or an ssh key's comment
 #   key ------ key type and size
 #   created -- when the key was created
-#   card ----- a card's number, holder and counter; an empty one is dropped
-#   attempts - the PIN tries a card has left
-show = "origin intro identity key created card attempts"
+# A card's details and the PIN tries it has left are shown unless named
+# with a minus, so a list that leaves them out can't hide the warning
+# before a card locks; an empty detail is always dropped:
+#   -card ----- a card's number, holder and counter
+#   -attempts - the PIN tries a card has left
+show = "origin intro identity key created"
 
 # hook: command run when a prompt opens and closes; empty = none
 # A path or inline script, run by sh in the background with:

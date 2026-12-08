@@ -126,12 +126,10 @@ fn on_card(serial: &str, number: &str) -> bool {
 
 /// The card number in a PIN prompt, without spaces.
 fn card_number(desc: &str) -> Option<String> {
-    let number: String = desc
-        .lines()
-        // scdaemon puts a unit separator after the label, for alignment.
-        .find_map(|l| l.trim().replace('\u{1f}', "").strip_prefix("Number:").map(String::from))?
-        .split_whitespace()
-        .collect();
+    // The first of the card's details, in any language.
+    let lines: Vec<&str> = desc.lines().collect();
+    let first = clean(lines[*card_block(&lines)?.start()]);
+    let number: String = first.split_once(':')?.1.split_whitespace().collect();
     (!number.is_empty() && number.bytes().all(|b| b.is_ascii_hexdigit())).then_some(number)
 }
 
@@ -239,7 +237,7 @@ pub fn add_name(desc: &str, name: &str) -> String {
     let quoted = format!("\"{name}\"");
     if let Some(line) = lines.iter_mut().find(|l| is_fingerprint(l.trim())) {
         line.push_str(&format!(" {quoted}"));
-    } else if let Some(i) = lines.iter().position(|l| l.trim().replace('\u{1f}', "").starts_with("Number:")) {
+    } else if let Some(i) = card_block(&lines.iter().map(String::as_str).collect::<Vec<_>>()).map(|c| *c.start()) {
         let at = (0..i).rev().find(|&j| !lines[j].trim().is_empty()).map_or(0, |j| j + 1);
         lines.insert(at, quoted);
     } else {
@@ -290,18 +288,23 @@ fn opens_quote(l: &str) -> bool {
 }
 
 /// The user ID quoted in `desc`: in plain quotes anywhere, else in a
-/// translation's at the start of a line.
+/// translation's at the start of a line. It runs to the last closing mark
+/// on its line, as a user ID may hold quotes of its own.
 pub fn quoted_name(desc: &str) -> Option<&str> {
-    if let Some((name, _)) = desc.split_once('"').and_then(|(_, rest)| rest.split_once('"')) {
-        return Some(name);
+    fn plain(l: &str) -> Option<&str> {
+        let (start, end) = (l.find('"')?, l.rfind('"')?);
+        (end > start).then(|| &l[start + 1..end])
     }
-    desc.lines().find_map(|l| {
+    // A translation's own marks first on their line: the user ID inside
+    // may hold plain quotes.
+    fn translated(l: &str) -> Option<&str> {
         let mut chars = l.trim().chars();
-        let open = chars.next()?;
+        let open = chars.next().filter(|&c| c != '"')?;
         let close = QUOTES.iter().find(|q| q.0 == open)?.1;
         let rest = chars.as_str();
-        rest.find(close).map(|end| rest[..end].trim())
-    })
+        rest.rfind(close).map(|end| rest[..end].trim())
+    }
+    desc.lines().find_map(|l| translated(l).or_else(|| plain(l)))
 }
 
 /// A user ID's name, comment and address, by the usual "Name (comment)
@@ -371,10 +374,15 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
         .position(|l| opens_quote(l))
         .or_else(|| lines[body..].iter().position(|l| split_print(l).is_some()))
         .map(|i| i + body);
-    // The card's details: the Number line and the fields after it.
-    let card = lines.iter().position(|l| clean(l).starts_with("Number:")).map(|i| {
-        let n = lines[i + 1..].iter().take_while(|l| card_field(l).is_some()).count();
-        i..=i + n
+    let card = card_block(&lines);
+    // The line just past the card's details, after a blank, that ends in a
+    // count: "Remaining attempts: 2", in any language.
+    let attempts = card.as_ref().and_then(|c| {
+        let i = (c.end() + 1..lines.len()).find(|&i| !lines[i].trim().is_empty())?;
+        let (label, n) = lines[i].trim().rsplit_once(':')?;
+        let n = n.trim();
+        let count = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        (count && !label.trim().is_empty() && !label.contains('\u{1f}')).then_some(i)
     });
     let part = |i: usize, t: &str| {
         if i < body {
@@ -383,7 +391,7 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
             Part::Other
         } else if card.as_ref().is_some_and(|c| c.contains(&i)) {
             Part::Card
-        } else if t.starts_with("Remaining attempts:") {
+        } else if Some(i) == attempts {
             Part::Attempts
         } else if t.starts_with('(') && t.ends_with(')') && i > 0 && split_print(lines[i - 1]).is_some() {
             Part::Comment
@@ -407,8 +415,29 @@ fn clean(l: &str) -> String {
     l.trim().replace('\u{1f}', "")
 }
 
-/// A "Label: value" line in a card's details, with a short label; the value
-/// may be empty.
+/// Whether `l` is one of scdaemon's card details: it puts a unit separator
+/// after each label, for alignment ("Number\x1f: 0006 30774964").
+pub fn is_card_detail(l: &str) -> bool {
+    l.split_once(':').is_some_and(|(label, _)| label.trim_end().ends_with('\u{1f}') && !label.trim().is_empty())
+}
+
+/// The lines of a card's details: a run of them as scdaemon marks them,
+/// else, from older or other text without the marks, an English "Number:"
+/// line and the short fields after it.
+fn card_block(lines: &[&str]) -> Option<std::ops::RangeInclusive<usize>> {
+    if let Some(i) = lines.iter().position(|l| is_card_detail(l)) {
+        let n = lines[i + 1..].iter().take_while(|l| is_card_detail(l)).count();
+        return Some(i..=i + n);
+    }
+    let i = lines.iter().position(|l| clean(l).starts_with("Number:"))?;
+    let n = lines[i + 1..]
+        .iter()
+        .take_while(|l| card_field(l).is_some_and(|(label, _)| label.split_whitespace().count() == 1))
+        .count();
+    Some(i..=i + n)
+}
+
+/// A "Label: value" line in a card's details; the value may be empty.
 fn card_field(l: &str) -> Option<(String, String)> {
     let l = clean(l);
     let (label, value) = l.split_once(':')?;
@@ -674,6 +703,14 @@ mod tests {
     }
 
     #[test]
+    fn user_ids_may_hold_quotes() {
+        assert_eq!(quoted_name("Unlock\n\"Ann \"Annie\" Lee <a@x>\"\nkey"), Some("Ann \"Annie\" Lee <a@x>"));
+        assert_eq!(quoted_name("«Ann \"A\" <a@x>»"), Some("Ann \"A\" <a@x>"));
+        let desc = "Please enter the passphrase for\n\"Ann \"Annie\" Lee <a@x>\"\n255-bit EDDSA key, ID 3AA5C34371567BD2,";
+        assert!(trim_desc(desc, &Show::default(), Some("Unlock {identity} at {address}")).starts_with("Unlock Ann \"Annie\" Lee <a@x> at a@x\n"));
+    }
+
+    #[test]
     fn splits_the_user_id() {
         for (id, want) in [
             ("Ann Lee <ann@x.org>", ("Ann Lee", "", "ann@x.org")),
@@ -875,6 +912,15 @@ mod tests {
         let remote = format!("Note: Request from a remote site.\n\n{named}");
         assert_eq!(trim_desc(&remote, &none, None).lines().next(), Some("Note: Request from a remote site."));
         assert!(trim_desc(&remote, &all, None).ends_with("Remaining attempts: 2"));
+        // Told by their shape, in any language.
+        let de = "Bitte entsperren Sie die Karte\n\"User <a@x>\"\n\nNummer\u{1f}: 0006 30774964\nInhaber\u{1f}: \n\nVerbleibende Versuche: 2";
+        assert_eq!(card_number(de).as_deref(), Some("000630774964"));
+        assert_eq!(trim_desc(de, &none, None), "\n");
+        let intro = Some("Karte {card}, {attempts} Versuche");
+        assert!(trim_desc(de, &all, intro).starts_with("Karte 0006 30774964, 2 Versuche\n"));
+        // Without the marks, attempts right after the details aren't one.
+        let tight = "Please unlock the card\n\"U\"\n\nNumber: 1234567\nHolder: \nRemaining attempts: 2";
+        assert_eq!(trim_desc(tight, &Show { attempts: false, ..all }, None), "Please unlock the card\n\"U\"\n\nNumber: 1234567");
     }
 
     #[test]

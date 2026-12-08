@@ -5,7 +5,7 @@
 //!   origin = "short"      # short|full, the command named in the title
 //!   hook = '<command>'    # run on a prompt opening and closing
 //!   pending = "never"     # never|wait, for `pit answer` when there's nowhere to ask
-//!   show = "origin intro identity key created card attempts"  # the parts of a prompt shown
+//!   show = "origin intro identity key created"  # -card, -attempts hide those  # the parts of a prompt shown
 //!   intro = "<text>"      # in place of gpg's intro, with placeholders (see config.toml)
 //!   [tmux]
 //!   style = "bar"         # bar|box|line, for the popup
@@ -63,9 +63,12 @@ pub struct Show {
     pub key: bool,
     /// When the key was created.
     pub created: bool,
-    /// A card's number, holder and signature counter.
+    /// A card's number, holder and signature counter. Shown unless `show`
+    /// names "-card", as configs from before it was a part don't name it.
     pub card: bool,
-    /// The PIN tries a card has left.
+    /// The PIN tries a card has left. Shown unless `show` names
+    /// "-attempts": hiding it by leaving it out would hide the warning
+    /// before a card locks.
     pub attempts: bool,
 }
 
@@ -81,7 +84,7 @@ impl Show {
     fn parse(s: &str) -> Show {
         let names: Vec<&str> = s.split([' ', '\t', ',']).filter(|n| !n.is_empty()).collect();
         let has = |n: &str| names.contains(&n);
-        Show { origin: has("origin"), intro: has("intro"), identity: has("identity"), key: has("key"), created: has("created"), card: has("card"), attempts: has("attempts") }
+        Show { origin: has("origin"), intro: has("intro"), identity: has("identity"), key: has("key"), created: has("created"), card: !has("-card"), attempts: !has("-attempts") }
     }
 }
 
@@ -385,9 +388,12 @@ mod tests {
     fn show() {
         assert_eq!(Config::parse("").show, Show::default());
         let c = Config::parse("show = \"identity, key  bogus\"\n");
-        assert_eq!(c.show, Show { origin: false, intro: false, identity: true, key: true, created: false, card: false, attempts: false });
-        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: false, attempts: false };
+        assert_eq!(c.show, Show { origin: false, intro: false, identity: true, key: true, created: false, card: true, attempts: true });
+        // A card's details and attempts stay unless named with a minus.
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false, card: true, attempts: true };
         assert_eq!(Config::parse("show = \"\"").show, none);
+        let hidden = Config::parse("show = \"-card -attempts\"").show;
+        assert_eq!(hidden, Show { card: false, attempts: false, ..none });
         assert_eq!(Config::parse("intro = 'Unlock {identity}'").intro.as_deref(), Some("Unlock {identity}"));
         assert_eq!(Config::parse("intro = ' '").intro, None);
         // A template's escapes, as written in either quotes.

@@ -431,15 +431,14 @@ fn phrases(paras: &[&str]) -> Vec<String> {
     parts
 }
 
-/// A "Label: value" line with a one- or two-word label, as gpg lists a
-/// card's details; the value may be empty.
+/// One of a card's details, as scdaemon marks them ("Holder\x1f: "): its
+/// label and value, which may be empty.
 fn field(l: &str) -> Option<(&str, &str)> {
+    if !gpg::is_card_detail(l) {
+        return None;
+    }
     let (label, value) = l.split_once(':')?;
-    let label = label.trim_end_matches('\u{1f}').trim();
-    let n = label.split_whitespace().count();
-    let plain = label.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '-');
-    let capital = label.chars().next().is_some_and(char::is_uppercase);
-    (n > 0 && n <= 2 && plain && capital).then(|| (label, value.trim()))
+    Some((label.trim_end().trim_end_matches('\u{1f}').trim(), value.trim()))
 }
 
 /// The user ID gpg quotes in its descriptions, else the first phrase.
@@ -451,8 +450,9 @@ fn summary(paras: &[&str]) -> Option<String> {
     // The first phrase, with the card details that follow it.
     let parts = phrases(paras);
     let first = parts.first()?.trim_end_matches(':');
-    let fields = parts[1..].iter().take_while(|p| field(p).is_some()).map(String::as_str);
-    Some(std::iter::once(first).chain(fields).collect::<Vec<_>>().join(" · "))
+    let fields = paras.iter().filter_map(|p| field(p)).filter(|(_, v)| !v.is_empty());
+    let fields: Vec<String> = fields.map(|(l, v)| format!("{l}: {v}")).collect();
+    Some(std::iter::once(first.to_string()).chain(fields).collect::<Vec<_>>().join(" · "))
 }
 
 /// The description's first paragraph, when a blank line sets it apart from
@@ -1225,8 +1225,14 @@ mod tests {
         assert_eq!(summary(&["Enter new", "passphrase:"]).as_deref(), Some("Enter new passphrase"));
         assert_eq!(summary(&[]), None);
         // Card fields stand apart, and an empty one is left out.
-        let card = ["\"a-smol\"", "Number\u{1f}: 30 774 964", "Holder\u{1f}:", "Counter: 3"];
+        let card = ["\"a-smol\"", "Number\u{1f}: 30 774 964", "Holder\u{1f}:", "Counter\u{1f}: 3"];
         assert_eq!(phrases(&card), ["\"a-smol\"", "Number: 30 774 964", "Counter: 3"]);
+        // Other text shaped like a label is left as it was.
+        assert_eq!(phrases(&["Unlock Ann:", "\"Ann <a@x>\""]), ["Unlock Ann:", "\"Ann <a@x>\""]);
+        assert_eq!(
+            phrases(&["Warning: you have entered an", "insecure passphrase."]),
+            ["Warning: you have entered an insecure passphrase."]
+        );
     }
 
     #[test]
@@ -1311,7 +1317,7 @@ mod tests {
         assert_eq!(layout(&remote, 200).title, " Unlock key · Note: Request from a remote site. · User <a@x> · ssh @ wor… ");
         assert_eq!(layout(&remote, 60).title, " Unlock key · Note: Request from a remote site.… · ssh @ w… ");
         // A summary that starts with the lead names it once.
-        let card = Request { desc: "Please unlock the card\n\nNumber: 30 774 964".into(), ..full_request() };
+        let card = Request { desc: "Please unlock the card\n\nNumber\u{1f}: 30 774 964".into(), ..full_request() };
         assert_eq!(layout(&card, 200).title, " Unlock key · Please unlock the card · Number: 30 774 964 ");
     }
 
