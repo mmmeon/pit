@@ -252,10 +252,19 @@ impl Outcome {
 
 /// `s` without what would do more than show: control characters, which
 /// draw on the terminal, and bidi overrides, which reorder what's shown.
-/// Newlines stay if `lines`, for text that has its own.
+/// Newlines stay if `lines`, for text that has its own, and so do the unit
+/// separators scdaemon puts after a card detail's label: they tell a
+/// card's details apart in any language, and `unmarked` takes them out
+/// before the text is drawn.
 pub fn clean(s: &str, lines: bool) -> String {
     const BIDI: [std::ops::RangeInclusive<char>; 3] = ['\u{200e}'..='\u{200f}', '\u{202a}'..='\u{202e}', '\u{2066}'..='\u{2069}'];
-    s.chars().filter(|&c| (lines && c == '\n') || !(c.is_control() || BIDI.iter().any(|r| r.contains(&c)))).collect()
+    let keep = |c: char| lines && (c == '\n' || c == '\u{1f}');
+    s.chars().filter(|&c| keep(c) || !(c.is_control() || BIDI.iter().any(|r| r.contains(&c)))).collect()
+}
+
+/// `s` without scdaemon's unit separators, as it's drawn.
+fn unmarked(s: &str) -> String {
+    s.replace('\u{1f}', "")
 }
 
 pub fn width(s: &str) -> usize {
@@ -463,7 +472,9 @@ fn lead(desc: &str) -> Option<String> {
     let mut lines = desc.lines().map(str::trim).skip_while(|l| l.is_empty());
     let first: Vec<&str> = lines.by_ref().take_while(|l| !l.is_empty()).collect();
     let more = lines.any(|l| !l.is_empty());
-    (more && !first.is_empty()).then(|| first.join(" "))
+    // A card's prompt sets its user ID apart too: that's not a note.
+    let first = first.join(" ");
+    (more && !first.is_empty() && gpg::quoted_name(&first).is_none()).then_some(first)
 }
 
 /// Where everything goes. The popup is sized from this, so the wrapper and
@@ -507,7 +518,8 @@ pub fn layout(req: &Request, max: usize) -> Layout {
     match req.style {
         Style::Bar => {
             let parts = phrases(&paras);
-            let parts = parts.iter().map(|p| p.trim_end_matches([':', ',']));
+            let parts: Vec<String> = parts.iter().map(|p| unmarked(p.trim_end_matches([':', ',']))).collect();
+            let parts = parts.iter().map(String::as_str);
             let desc = capped(wrap_parts(parts, " · ", max), max);
             let error_row = err_w.map(|_| desc.len());
             let input_row = desc.len() + usize::from(err_w.is_some());
@@ -515,6 +527,8 @@ pub fn layout(req: &Request, max: usize) -> Layout {
             Layout { title, desc, error_row, input_row, rows: input_row + 1, width: max }
         }
         Style::Box => {
+            let shown: Vec<String> = paras.iter().map(|p| unmarked(p)).collect();
+            let paras: Vec<&str> = shown.iter().map(String::as_str).collect();
             let longest = paras.iter().map(|p| width(p)).max().unwrap_or(0);
             let w = longest.max(input_w).max(err_w.unwrap_or(0)).clamp(20.min(max), max.min(76));
             let desc = capped(wrap(&paras.join("\n"), w), w);
@@ -527,8 +541,8 @@ pub fn layout(req: &Request, max: usize) -> Layout {
         Style::Line => {
             // The lead first, so a title cut short keeps it, unless the
             // summary already starts with it.
-            let lead = lead(&req.desc).map(|l| l.trim_end_matches(':').to_string());
-            let parts = match (lead, summary(&paras)) {
+            let lead = lead(&req.desc).map(|l| unmarked(l.trim_end_matches(':')));
+            let parts = match (lead, summary(&paras).map(|s| unmarked(&s))) {
                 (Some(l), Some(s)) if s.starts_with(&l) => vec![s],
                 (l, s) => l.into_iter().chain(s).collect(),
             };
@@ -1251,6 +1265,39 @@ mod tests {
         assert_eq!((lay.error_row, lay.input_row, lay.rows), (Some(1), 2, 3));
 
         assert_eq!(layout(&req, 3).width, 10);
+    }
+
+    /// A card prompt as gpg-agent sends it, through the cleaning SETDESC
+    /// gets and pit's reading of it, to what's drawn in each style.
+    #[test]
+    fn card_prompt_from_the_agent() {
+        let sent = "Please unlock the card\n\"a-smol\"\n\nNumber\u{1f}: 30 774 964\nHolder\u{1f}: \nCounter\u{1f}: 12\n\nRemaining attempts: 2";
+        let desc = gpg::trim_desc(&gpg::mend_desc(&clean(sent, true)), &crate::config::Show::default(), None);
+        let req = |style| Request { kind: Kind::Pin, style, desc: desc.clone(), error: String::new(), repeat: None, ..full_request() };
+        assert_eq!(
+            layout(&req(Style::Bar), 200).desc,
+            ["Please unlock the card \"a-smol\" · Number: 30 774 964 · Counter: 12 · Remaining attempts: 2"]
+        );
+        assert_eq!(layout(&req(Style::Line), 200).title, " Unlock key · a-smol ");
+        let boxed = layout(&req(Style::Box), 200).desc;
+        assert!(boxed.contains(&"Number: 30 774 964".to_string()), "{boxed:?}");
+        assert!(boxed.iter().all(|l| !l.contains('\u{1f}')), "{boxed:?}");
+    }
+
+    /// A right-to-left user ID: kept whole, sized and cut like any other,
+    /// and stripped of the bidi overrides that could reorder the title.
+    #[test]
+    fn right_to_left_user_id() {
+        let desc = clean("Please enter the passphrase for\n\"שרה כהן\u{202e} <sara@x>\"", true);
+        assert_eq!(desc, "Please enter the passphrase for\n\"שרה כהן <sara@x>\"");
+        let req = Request { kind: Kind::Pin, desc, origin: "gpg".into(), error: String::new(), repeat: None, ..full_request() };
+        let lay = layout(&req, 200);
+        assert_eq!(lay.title, " Unlock key · שרה כהן <sara@x> · gpg ");
+        for max in [30, 24] {
+            let lay = layout(&req, max);
+            assert!(width(&lay.title) <= lay.width, "{max}: {:?}", lay.title);
+            assert!(lay.title.ends_with(" · gpg "), "{max}: {:?}", lay.title);
+        }
     }
 
     #[test]
