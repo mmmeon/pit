@@ -379,7 +379,8 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
     // count: "Remaining attempts: 2", in any language.
     let attempts = card.as_ref().and_then(|c| {
         let i = (c.end() + 1..lines.len()).find(|&i| !lines[i].trim().is_empty())?;
-        let (label, n) = lines[i].trim().rsplit_once(':')?;
+        // Chinese uses a full-width colon.
+        let (label, n) = lines[i].trim().rsplit_once([':', '：'])?;
         let n = n.trim();
         let count = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
         (count && !label.trim().is_empty() && !label.contains('\u{1f}')).then_some(i)
@@ -415,6 +416,12 @@ fn clean(l: &str) -> String {
     l.trim().replace('\u{1f}', "")
 }
 
+/// `desc` with what a translation got wrong set right: Norwegian's writes
+/// scdaemon's unit separator as the text "\x1f".
+pub fn mend_desc(desc: &str) -> String {
+    desc.replace("\\x1f:", "\u{1f}:")
+}
+
 /// Whether `l` is one of scdaemon's card details: it puts a unit separator
 /// after each label, for alignment ("Number\x1f: 0006 30774964").
 pub fn is_card_detail(l: &str) -> bool {
@@ -422,14 +429,22 @@ pub fn is_card_detail(l: &str) -> bool {
 }
 
 /// The lines of a card's details: a run of them as scdaemon marks them,
-/// else, from older or other text without the marks, an English "Number:"
-/// line and the short fields after it.
+/// else, in a translation without the marks (Italian's), a short label and
+/// a card number ("Numero: 0006 30774964"), then the one-word fields after.
 fn card_block(lines: &[&str]) -> Option<std::ops::RangeInclusive<usize>> {
     if let Some(i) = lines.iter().position(|l| is_card_detail(l)) {
         let n = lines[i + 1..].iter().take_while(|l| is_card_detail(l)).count();
         return Some(i..=i + n);
     }
-    let i = lines.iter().position(|l| clean(l).starts_with("Number:"))?;
+    let numbered = |l: &&str| {
+        card_field(l).is_some_and(|(label, value)| {
+            let digits = value.chars().filter(char::is_ascii_hexdigit).count();
+            (1..=2).contains(&label.split_whitespace().count())
+                && digits >= 7
+                && value.chars().all(|c| c.is_ascii_hexdigit() || c == ' ')
+        })
+    };
+    let i = lines.iter().position(numbered)?;
     let n = lines[i + 1..]
         .iter()
         .take_while(|l| card_field(l).is_some_and(|(label, _)| label.split_whitespace().count() == 1))
@@ -464,7 +479,7 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let key = print.map_or_else(|| of(Part::Key), |(fp, _)| fp);
     let card = of(Part::Card).replace('\u{1f}', "");
     let card = card.split_once(':').map_or("", |(_, n)| n.trim());
-    let attempts = of(Part::Attempts).split_once(':').map_or("", |(_, n)| n.trim());
+    let attempts = of(Part::Attempts).rsplit_once([':', '：']).map_or("", |(_, n)| n.trim());
     let mut out: Vec<String> = Vec::new();
     let mut intro_done = false;
     for &(part, line) in &parts {
@@ -700,6 +715,130 @@ mod tests {
         assert_eq!(trim_desc(desc, &show, Some("Unlock (Created {date})")), "Unlock (Created 2024-03-01)");
         // No user ID, no intro to replace.
         assert_eq!(trim_desc("Enter the PIN", &show, Some("x")), "Enter the PIN");
+    }
+
+    /// The msgids of a card PIN prompt's pieces, as gnupg-card.py lists them.
+    const CARD_KEYS: [&str; 3] =
+        ["Please unlock the card", "%sNumber\u{1f}: %s%%0AHolder\u{1f}: %s%%0ACounter\u{1f}: %lu%s", "Remaining attempts: %d"];
+
+    /// A card PIN prompt as scdaemon and gpg-agent put it together from a
+    /// translation's `[unlock, details, attempts]`: number 0006 30774964, no
+    /// holder, counter 12, two tries left.
+    fn card_prompt(t: [&str; 3]) -> String {
+        let mut details = t[1].to_string();
+        for arg in ["", "0006 30774964", "", "12", ""] {
+            // Skip each %% pair while looking for the next conversion.
+            let mut from = 0;
+            let found = loop {
+                let Some(j) = details[from..].find('%').map(|j| from + j) else { break None };
+                if details[j..].starts_with("%%") {
+                    from = j + 2;
+                    continue;
+                }
+                let end = details[j..].find(['s', 'u']).map_or(j + 1, |k| j + k + 1);
+                break Some((j, end));
+            };
+            let (i, end) = found.expect("as many conversions as arguments");
+            details.replace_range(i..end, arg);
+        }
+        let details = details.replace("%%0A", "\n");
+        let desc = format!("{}\n\n{details}\n\n{}", t[0], t[2].replace("%d", "2"));
+        mend_desc(&desc)
+    }
+
+    /// Fails naming the language when pit misreads its card prompt.
+    fn check_card_prompt(lang: &str, t: [&str; 3]) {
+        let desc = card_prompt(t);
+        let at = |what: &str| format!("{lang}: {what} in {desc:?}");
+        assert_eq!(card_number(&desc).as_deref(), Some("000630774964"), "{}", at("card number"));
+        let named = add_name(&desc, "User <a@x>");
+        let all = Show::default();
+        let out = trim_desc(&named, &all, Some("{card}|{attempts}"));
+        assert!(out.starts_with("0006 30774964|2\n"), "{}: got {out:?}", at("placeholders"));
+        let out = trim_desc(&named, &all, None);
+        assert!(!out.lines().any(|l| card_field(l).is_some_and(|(_, v)| v.is_empty())), "{}: got {out:?}", at("empty holder"));
+        assert!(out.lines().any(|l| l.ends_with(": 12")), "{}: got {out:?}", at("counter"));
+        assert!(!out.contains("\\x1f"), "{}: got {out:?}", at("separator written out"));
+        let hidden = trim_desc(&named, &Show { card: false, attempts: false, ..all }, None);
+        assert!(!hidden.contains("30774964") && !hidden.contains('2'), "{}: got {hidden:?}", at("hiding"));
+    }
+
+    /// Escapes as gnupg-card.py writes them.
+    fn unescape_tsv(s: &str) -> String {
+        let mut out = String::new();
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(2).collect();
+                    out.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
+                }
+                Some(c) => out.push(c),
+                None => out.push('\\'),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn reads_card_prompts_in_gnupgs_languages() {
+        let rows = include_str!("../tests/data/gnupg-card.tsv").lines().filter(|l| !l.starts_with('#'));
+        let mut langs = Vec::new();
+        for row in rows {
+            let cols: Vec<String> = row.split('\t').map(unescape_tsv).collect();
+            let [lang, t @ ..] = &cols[..] else { panic!("bad row {row:?}") };
+            check_card_prompt(lang, [&t[0], &t[1], &t[2]]);
+            langs.push(lang.clone());
+        }
+        // The shapes that once broke: no marks, marks as text, a full-width colon.
+        for lang in ["en", "de", "it", "nb", "zh_CN", "fr", "ja", "ru"] {
+            assert!(langs.iter().any(|l| l == lang), "{lang} missing from gnupg-card.tsv");
+        }
+    }
+
+    /// The messages in a gettext .mo file.
+    fn mo_catalog(b: &[u8]) -> Vec<(String, String)> {
+        let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+        if b.len() < 20 || u32_at(0) != 0x9504_12de {
+            return Vec::new();
+        }
+        let (n, ids, strs) = (u32_at(8), u32_at(12), u32_at(16));
+        let text = |table: usize, i: usize| {
+            let (len, off) = (u32_at(table + 8 * i), u32_at(table + 8 * i + 4));
+            String::from_utf8_lossy(&b[off..off + len]).into_owned()
+        };
+        (0..n).map(|i| (text(ids, i), text(strs, i))).collect()
+    }
+
+    /// The same checks on the gnupg translations installed here, so a gnupg
+    /// upgrade that changes them shows up; skipped where there are none.
+    /// $PIT_LOCALE_DIR overrides /usr/share/locale.
+    #[test]
+    fn reads_card_prompts_in_installed_gnupg() {
+        let dir = std::env::var("PIT_LOCALE_DIR").unwrap_or_else(|_| "/usr/share/locale".into());
+        let Ok(entries) = fs::read_dir(&dir) else { return };
+        let mut seen = 0;
+        for e in entries.flatten() {
+            let lang = e.file_name().to_string_lossy().into_owned();
+            let Ok(bytes) = fs::read(e.path().join("LC_MESSAGES/gnupg2.mo")) else { continue };
+            if lang.contains('@') {
+                continue;
+            }
+            let cat = mo_catalog(&bytes);
+            let get = |k: &str| cat.iter().find(|(id, _)| id == k).map_or(k.to_string(), |(_, s)| s.clone());
+            let t = CARD_KEYS.map(get);
+            check_card_prompt(&lang, [&t[0], &t[1], &t[2]]);
+            seen += 1;
+        }
+        if seen == 0 {
+            eprintln!("no gnupg2.mo under {dir}: skipped");
+        }
     }
 
     #[test]

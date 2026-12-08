@@ -165,6 +165,7 @@ impl State {
         let cfg = Config::load();
         let mut req = self.request(kind);
         req.echo = cfg.echo;
+        req.desc = gpg::mend_desc(&req.desc);
         // gpg's own descriptions quote the user ID; ssh's may only give the
         // fingerprint.
         // Card PIN prompts give neither, only the card's number.
