@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::assuan::{escape, escape_into, unescape};
-use crate::sys;
+use crate::{gpg, sys};
 
 const BOLD: &str = "\x1b[1m";
 const DIM: &str = "\x1b[2m";
@@ -423,9 +423,7 @@ fn phrases(paras: &[&str]) -> Vec<String> {
 /// The user ID gpg quotes in its descriptions, else the first phrase.
 fn summary(paras: &[&str]) -> Option<String> {
     let all = paras.join("\n");
-    if let Some((_, rest)) = all.split_once('"')
-        && let Some((quoted, _)) = rest.split_once('"')
-    {
+    if let Some(quoted) = gpg::quoted_name(&all) {
         return Some(quoted.to_string());
     }
     phrases(paras).first().map(|p| p.trim_end_matches(':').to_string())

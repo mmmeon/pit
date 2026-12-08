@@ -27,7 +27,7 @@ intro = ''
 # show: the parts of a prompt shown; empty = none of them
 #   origin --- requesting program
 #   intro ---- gpg's line before the user ID, or yours
-#   identity - the quoted user ID
+#   identity - the quoted user ID, or an ssh key's comment
 #   key ------ key type and size
 #   created -- when the key was created
 show = "origin intro identity key created"

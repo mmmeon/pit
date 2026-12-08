@@ -168,7 +168,7 @@ impl State {
         // gpg's own descriptions quote the user ID; ssh's may only give the
         // fingerprint.
         // Card PIN prompts give neither, only the card's number.
-        if !req.desc.contains('"')
+        if gpg::quoted_name(&req.desc).is_none()
             && let Some(name) = match self.keyinfo.as_deref() {
                 Some(k) => gpg::key_name(k),
                 None => gpg::card_name(&req.desc),

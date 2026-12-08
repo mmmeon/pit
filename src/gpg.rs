@@ -258,6 +258,8 @@ enum Part {
     /// ssh's one line holding the key's fingerprint and, after it, the
     /// quoted name: both the key and the identity.
     Print,
+    /// The key's comment, in parentheses under ssh's fingerprint.
+    Comment,
     Other,
 }
 
@@ -270,7 +272,32 @@ fn split_print(l: &str) -> Option<(&str, &str)> {
 }
 
 fn words(l: &str) -> impl Iterator<Item = &str> {
-    l.split(|c: char| c.is_whitespace() || "(),.;".contains(c)).filter(|w| !w.is_empty())
+    // Anything else ends a word, a translation's punctuation included.
+    l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter(|w| !w.is_empty())
+}
+
+/// The quote marks gpg's translations put around a user ID: each opening
+/// one, and what may close it.
+const QUOTES: [(char, &[char]); 5] =
+    [('"', &['"']), ('“', &['”']), ('„', &['“', '”']), ('«', &['»']), ('»', &['«'])];
+
+fn opens_quote(l: &str) -> bool {
+    l.trim().starts_with(|c| QUOTES.iter().any(|q| q.0 == c))
+}
+
+/// The user ID quoted in `desc`: in plain quotes anywhere, else in a
+/// translation's at the start of a line.
+pub fn quoted_name(desc: &str) -> Option<&str> {
+    if let Some((name, _)) = desc.split_once('"').and_then(|(_, rest)| rest.split_once('"')) {
+        return Some(name);
+    }
+    desc.lines().find_map(|l| {
+        let mut chars = l.trim().chars();
+        let open = chars.next()?;
+        let close = QUOTES.iter().find(|q| q.0 == open)?.1;
+        let rest = chars.as_str();
+        rest.find(close).map(|end| rest[..end].trim())
+    })
 }
 
 /// A YYYY-MM-DD date, as gpg writes them in any language.
@@ -279,15 +306,23 @@ fn date(w: &str) -> bool {
     b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
 }
 
+/// A key ID as gpg's keyid-format writes it: 16 digits, or 0x and 8 or 16.
+/// A bare 8 isn't taken: a card's number looks the same.
+fn key_id(w: &str) -> bool {
+    let (id, short) = w.strip_prefix("0x").map_or((w, false), |id| (id, id.len() == 8));
+    (id.len() == 16 || short) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// What each line of `desc` is. Told apart by their shape, which holds in
-/// any language: the user ID is quoted, the key line names a 16-digit ID,
+/// any language: the user ID is quoted (ssh has a
+/// fingerprint, with its comment below), the key line names a key ID,
 /// the created line has a date, and the intro is what comes before the user
 /// ID. gpg-agent's note is ahead of a blank line.
 fn parts(desc: &str) -> Vec<(Part, &str)> {
     let lines: Vec<&str> = desc.lines().collect();
     // The note, if any: up to the first blank line, with more after it,
     // and no user ID in it (a card's prompt has a blank line after it).
-    let quoted = |l: &&str| l.trim().starts_with('"') || split_print(l).is_some_and(|(_, n)| !n.is_empty());
+    let quoted = |l: &&str| opens_quote(l) || split_print(l).is_some_and(|(_, n)| !n.is_empty());
     let body = match lines.iter().position(|l| l.trim().is_empty()) {
         Some(i)
             if lines[..i].iter().any(|l| !l.trim().is_empty())
@@ -302,7 +337,7 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
     // (with the name after it if the key has one).
     let identity = lines[body..]
         .iter()
-        .position(|l| l.trim().starts_with('"'))
+        .position(|l| opens_quote(l))
         .or_else(|| lines[body..].iter().position(|l| split_print(l).is_some()))
         .map(|i| i + body);
     let part = |i: usize, t: &str| {
@@ -310,13 +345,15 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
             Part::Note
         } else if t.is_empty() {
             Part::Other
+        } else if t.starts_with('(') && t.ends_with(')') && i > 0 && split_print(lines[i - 1]).is_some() {
+            Part::Comment
         } else if Some(i) == identity {
             if split_print(t).is_some() { Part::Print } else { Part::Identity }
         } else if identity.is_some_and(|id| i < id) {
             Part::Intro
         } else if words(t).any(date) {
             Part::Created
-        } else if words(t).any(|w| w.len() == 16 && w.bytes().all(|b| b.is_ascii_hexdigit())) {
+        } else if words(t).any(key_id) {
             Part::Key
         } else {
             Part::Other
@@ -333,7 +370,10 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let parts = parts(desc);
     let of = |p: Part| parts.iter().find(|(q, _)| *q == p).map_or("", |(_, l)| l.trim());
     let print = parts.iter().find(|(q, _)| *q == Part::Print).and_then(|(_, l)| split_print(l));
-    let identity = print.map_or_else(|| of(Part::Identity), |(_, name)| name);
+    let comment = of(Part::Comment);
+    let comment = comment.strip_prefix('(').and_then(|c| c.strip_suffix(')')).unwrap_or("");
+    let line = print.map_or_else(|| of(Part::Identity), |(_, name)| name);
+    let identity = quoted_name(line).unwrap_or(comment);
     let key = print.map_or_else(|| of(Part::Key), |(fp, _)| fp);
     let mut out: Vec<String> = Vec::new();
     let mut intro_done = false;
@@ -352,6 +392,8 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             Part::Note | Part::Other | Part::Print => true,
             Part::Intro => show.intro,
             Part::Identity => show.identity,
+            // An empty "()" says nothing.
+            Part::Comment => show.identity && line.trim() != "()",
             Part::Key => show.key,
             Part::Created => show.created,
         };
@@ -360,9 +402,9 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             (Part::Intro, Some(t)) => {
                 if !intro_done {
                     out.push(
-                        t.replace("{identity}", identity.trim_matches('"'))
-                            .replace("{key}", key.trim_end_matches(','))
-                            .replace("{created}", of(Part::Created).trim_end_matches('.'))
+                        t.replace("{identity}", identity)
+                            .replace("{key}", key.trim_end_matches([',', '，']))
+                            .replace("{created}", of(Part::Created).trim_end_matches(['.', '。']))
                             .replace("{date}", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
                     );
                     intro_done = true;
@@ -402,6 +444,62 @@ mod tests {
         let remote = format!("Note: Request from a remote site.\n\n{desc}");
         assert_eq!(trim_desc(&remote, &Show { identity: false, ..all }, None).lines().next(), Some("Note: Request from a remote site."));
         assert_eq!(trim_desc("No card found.", &Show { intro: false, ..all }, None), "No card found.");
+    }
+
+    #[test]
+    fn knows_the_key_line_in_any_keyid_format() {
+        let show = Show { identity: true, intro: false, key: false, created: false, origin: false };
+        for id in ["3AA5C34371567BD2", "0x3AA5C34371567BD2", "0x71567BD2"] {
+            let desc = format!("Unlock:\n\"User <a@x>\"\n4096-bit RSA key, ID {id},\ncreated 2024-03-01.");
+            assert_eq!(trim_desc(&desc, &show, None), "\"User <a@x>\"", "{id}");
+        }
+    }
+
+    #[test]
+    fn knows_translated_quotes() {
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        for (open, close) in [("“", "”"), ("„", "“"), ("„", "”"), ("«", "»"), ("«\u{a0}", "\u{a0}»"), ("»", "«")] {
+            let id = format!("{open}User <a@x>{close}");
+            let desc = format!("Unlock:\n{id}\n4096-bit RSA key, ID 3AA5C34371567BD2,\ncreated 2024-03-01.");
+            assert_eq!(trim_desc(&desc, &none, None), "", "{id}");
+            assert_eq!(trim_desc(&desc, &Show { identity: true, ..none }, None), id);
+            assert_eq!(trim_desc(&desc, &Show { intro: true, ..none }, Some("{identity}")), "User <a@x>");
+            assert_eq!(quoted_name(&desc), Some("User <a@x>"));
+        }
+    }
+
+    #[test]
+    fn knows_parts_beside_chinese_punctuation() {
+        let desc = "请输入：\n\"/CN=U\"\nS/N 01，ID 0x1234ABCD，\n创建于 2024-03-01，过期于 2026-03-01。";
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        assert_eq!(trim_desc(desc, &none, None), "");
+        let show = Show { intro: true, ..none };
+        assert_eq!(trim_desc(desc, &show, Some("{key}|{date}")), "S/N 01，ID 0x1234ABCD|2024-03-01");
+        assert!(trim_desc(desc, &show, Some("{created}")).ends_with("2026-03-01"));
+    }
+
+    #[test]
+    fn ssh_comment_is_the_identity() {
+        let fp = "SHA256:xkwLotlAn0n11CS5wQxDJgwquzzGFAcI7qTH0LAY9zM";
+        let none = Show { origin: false, intro: false, identity: false, key: false, created: false };
+        let identity = Show { identity: true, ..none };
+        let intro = Show { intro: true, ..none };
+        let desc = format!("Please enter the passphrase for the ssh key\n  {fp}\n  (me@host)");
+        assert_eq!(trim_desc(&desc, &Show::default(), None), desc);
+        assert_eq!(trim_desc(&desc, &none, None), "");
+        assert_eq!(trim_desc(&desc, &identity, None), "  (me@host)");
+        assert_eq!(trim_desc(&desc, &intro, Some("Unlock {identity}")), "Unlock me@host");
+        // No comment: nothing to show for it.
+        let bare = format!("Please enter the passphrase for the ssh key\n  {fp}\n  ()");
+        assert_eq!(trim_desc(&bare, &identity, None), "");
+        assert_eq!(trim_desc(&bare, &Show::default(), None), format!("Please enter the passphrase for the ssh key\n  {fp}"));
+        // A name pit added goes ahead of the comment.
+        let named = add_name(&desc, "User <a@x>");
+        assert_eq!(trim_desc(&named, &identity, None), "\"User <a@x>\"\n  (me@host)");
+        assert_eq!(trim_desc(&named, &intro, Some("{identity}")), "User <a@x>");
+        // The question after it, when asked to allow its use, stays.
+        let confirm = format!("An ssh process requested the use of key\n  {fp}\n  (me@host)\nDo you want to allow this?");
+        assert_eq!(trim_desc(&confirm, &none, None), "Do you want to allow this?");
     }
 
     #[test]
