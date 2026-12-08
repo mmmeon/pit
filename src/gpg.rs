@@ -761,6 +761,13 @@ mod tests {
         assert!(!out.contains("\\x1f"), "{}: got {out:?}", at("separator written out"));
         let hidden = trim_desc(&named, &Show { card: false, attempts: false, ..all }, None);
         assert!(!hidden.contains("30774964") && !hidden.contains('2'), "{}: got {hidden:?}", at("hiding"));
+        // Shown with --nocapture: what was read, the details as gpg wrote
+        // them (unit separators as ␟), and what -card -attempts leaves.
+        let read = trim_desc(&named, &all, Some("card={card} attempts={attempts}"));
+        let read = read.lines().next().unwrap_or("");
+        let details: Vec<String> = out.lines().filter(|l| l.contains([':', '：'])).map(|l| l.replace('\u{1f}', "␟")).collect();
+        let left = hidden.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" / ");
+        eprintln!("{lang}\n       {read}\n       shown:  {}\n       hidden: {left}", details.join(" / "));
     }
 
     /// The saved translations of a card prompt's pieces, one language a
@@ -866,8 +873,17 @@ mod tests {
     fn reads_card_prompts_in_gnupgs_languages() {
         let saved = fs::read_to_string(CARD_TSV).map(|t| read_card_tsv(&t)).unwrap_or_default();
         let installed = installed_card_rows();
-        for (lang, t) in saved.iter().chain(&installed) {
-            check_card_prompt(lang, [&t[0], &t[1], &t[2]]);
+        // Each translation once, marked where it's from.
+        for (lang, t) in &saved {
+            let from = match installed.get(lang) {
+                Some(i) if i == t => "saved, installed",
+                Some(_) => "saved",
+                None => "saved, not installed",
+            };
+            check_card_prompt(&format!("{lang} ({from})"), [&t[0], &t[1], &t[2]]);
+        }
+        for (lang, t) in installed.iter().filter(|(l, t)| saved.get(*l) != Some(t)) {
+            check_card_prompt(&format!("{lang} (installed, not saved)"), [&t[0], &t[1], &t[2]]);
         }
         let mut merged = saved.clone();
         merged.extend(installed.clone());
