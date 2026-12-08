@@ -6,7 +6,7 @@
 //!   hook = '<command>'    # run on a prompt opening and closing
 //!   pending = "never"     # never|wait, for `pit answer` when there's nowhere to ask
 //!   show = "origin intro identity key created"  # the parts of a prompt shown
-//!   intro = "<text>"      # in place of gpg's intro, with {identity} {key} {created} {date}
+//!   intro = "<text>"      # in place of gpg's intro, with placeholders (see config.toml)
 //!   [tmux]
 //!   style = "bar"         # bar|box|line, for the popup
 //!   inline = "auto"       # auto|never, asking in a pane in place

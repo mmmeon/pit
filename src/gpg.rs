@@ -300,6 +300,33 @@ pub fn quoted_name(desc: &str) -> Option<&str> {
     })
 }
 
+/// A user ID's name, comment and address, by the usual "Name (comment)
+/// <address>". Any may be empty. A lone word with an @ is an address, and
+/// what's otherwise unlike that, an X.509 subject included, is all name.
+fn split_id(id: &str) -> (&str, &str, &str) {
+    let id = id.trim();
+    if id.starts_with('/') {
+        return (id, "", "");
+    }
+    let (rest, address) = match id.strip_suffix('>').and_then(|i| i.rsplit_once('<')) {
+        Some((rest, address)) => (rest.trim(), address),
+        None if id.contains('@') && !id.contains([' ', '(', '<']) => ("", id),
+        None => (id, ""),
+    };
+    // The comment is the last parentheses, which may hold more of them.
+    let mut depth = 0;
+    let open = rest.ends_with(')').then(|| {
+        rest.char_indices().rev().find(|&(_, c)| {
+            depth += i32::from(c == ')') - i32::from(c == '(');
+            depth == 0
+        })
+    });
+    match open.flatten() {
+        Some((i, _)) => (rest[..i].trim(), &rest[i + 1..rest.len() - 1], address),
+        None => (rest, "", address),
+    }
+}
+
 /// A YYYY-MM-DD date, as gpg writes them in any language.
 fn date(w: &str) -> bool {
     let b = w.as_bytes();
@@ -364,8 +391,9 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
 
 /// `desc` without the parts of gpg's description `show` leaves out, and
 /// with its intro replaced by `intro`, if given, where {identity}, {key}
-/// and {created} stand for those parts, and {date} for the created date. gpg-agent's note, and anything not
-/// one of these parts, stays.
+/// and {created} stand for those parts, {name}, {comment} and {address} for
+/// the pieces of the identity, and {date} for the created date. gpg-agent's
+/// note, and anything not one of these parts, stays.
 pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let parts = parts(desc);
     let of = |p: Part| parts.iter().find(|(q, _)| *q == p).map_or("", |(_, l)| l.trim());
@@ -374,6 +402,7 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let comment = comment.strip_prefix('(').and_then(|c| c.strip_suffix(')')).unwrap_or("");
     let line = print.map_or_else(|| of(Part::Identity), |(_, name)| name);
     let identity = quoted_name(line).unwrap_or(comment);
+    let (name, id_comment, address) = split_id(identity);
     let key = print.map_or_else(|| of(Part::Key), |(fp, _)| fp);
     let mut out: Vec<String> = Vec::new();
     let mut intro_done = false;
@@ -403,6 +432,9 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
                 if !intro_done {
                     out.push(
                         t.replace("{identity}", identity)
+                            .replace("{name}", name)
+                            .replace("{comment}", id_comment)
+                            .replace("{address}", address)
                             .replace("{key}", key.trim_end_matches([',', '，']))
                             .replace("{created}", of(Part::Created).trim_end_matches(['.', '。']))
                             .replace("{date}", words(of(Part::Created)).find(|w| date(w)).unwrap_or("")),
@@ -539,6 +571,28 @@ mod tests {
         assert_eq!(trim_desc(desc, &show, Some("Unlock (Created {date})")), "Unlock (Created 2024-03-01)");
         // No user ID, no intro to replace.
         assert_eq!(trim_desc("Enter the PIN", &show, Some("x")), "Enter the PIN");
+    }
+
+    #[test]
+    fn splits_the_user_id() {
+        for (id, want) in [
+            ("Ann Lee <ann@x.org>", ("Ann Lee", "", "ann@x.org")),
+            ("Ann Lee (work) <ann@x.org>", ("Ann Lee", "work", "ann@x.org")),
+            ("Ann (Annie) Lee (old (2019)) <a@x>", ("Ann (Annie) Lee", "old (2019)", "a@x")),
+            ("Ann Lee (work)", ("Ann Lee", "work", "")),
+            ("Ann Lee", ("Ann Lee", "", "")),
+            ("<ann@x.org>", ("", "", "ann@x.org")),
+            ("ann@x.org", ("", "", "ann@x.org")),
+            ("me@host", ("", "", "me@host")),
+            ("/CN=Ann Lee (x)", ("/CN=Ann Lee (x)", "", "")),
+            ("unbalanced)", ("unbalanced)", "", "")),
+            ("", ("", "", "")),
+        ] {
+            assert_eq!(split_id(id), want, "{id}");
+        }
+        let desc = "Unlock:\n\"Ann Lee (work) <a@x>\"\nID 3AA5C34371567BD2";
+        let show = Show { identity: false, key: false, ..Show::default() };
+        assert_eq!(trim_desc(desc, &show, Some("{name}|{comment}|{address}")), "Ann Lee|work|a@x");
     }
 
     #[test]
