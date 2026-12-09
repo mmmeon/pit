@@ -528,11 +528,13 @@ const SAMPLES: &[(&str, &str, Kind, &[&str])] = &[
     ("new", "choosing a passphrase, typed twice", Kind::Pin, &[
         "SETDESC Please enter the passphrase to protect the new key:%0A\"First Last <last@example.org>\"",
         "SETPROMPT Passphrase:", "SETREPEAT Repeat:"]),
+    // The card's user ID is quoted ahead of its details, as it is once pit
+    // has found it; a preview looks nothing up.
     ("card", "a card's PIN", Kind::Pin, &[
-        "SETDESC Please unlock the card%0A%0AFirst Last <last@example.org>%0ANumber: D276 0001 2401 0200 0006 1234 5678 0000%0AHolder: First Last%0ACounter: 12%0ARemaining attempts: 2",
+        "SETDESC Please unlock the card%0A\"First Last <last@example.org>\"%0A%0ANumber: D276 0001 2401 0200 0006 1234 5678 0000%0AHolder: First Last%0ACounter: 12%0A%0ARemaining attempts: 2",
         "SETPROMPT PIN:"]),
     ("ssh", "an ssh key", Kind::Pin, &[
-        "SETDESC Please enter the passphrase to unlock the OpenSSH key:%0A\"last@laptop\"%0ASHA256:3yYhPjqQm0JgVKzq2s6s8LgEw3x4n5B9o0Xq7tZc1uA",
+        "SETDESC Please enter the passphrase for the ssh key%0A  SHA256:3yYhPjqQm0JgVKzq2s6s8LgEw3x4n5B9o0Xq7tZc1uA \"last@laptop\"",
         "SETPROMPT Passphrase:"]),
     ("confirm", "a yes/no question", Kind::Confirm, &["SETDESC Do you really want to delete this key?%0A\"First Last <last@example.org>\"", "SETOK _Delete", "SETCANCEL _Keep"]),
 ];
