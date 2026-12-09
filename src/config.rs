@@ -7,6 +7,7 @@
 //!   pending = "never"     # never|wait, for `pit answer` when there's nowhere to ask
 //!   show = "origin intro identity key created"  # -card, -attempts hide those  # the parts of a prompt shown
 //!   intro = "<text>"      # in place of gpg's intro, with placeholders (see config.toml)
+//!   prompt = "<text>"     # in place of gpg's "Passphrase:", {prompt} for gpg's
 //!   [tmux]
 //!   style = "bar"         # bar|box|line, for the popup
 //!   inline = "auto"       # auto|never, asking in a pane in place
@@ -46,6 +47,9 @@ pub struct Config {
     pub show: Show,
     /// Text in place of gpg's intro, with placeholders for the other parts.
     pub intro: Option<String>,
+    /// Text in place of gpg's label before a passphrase ("Passphrase:"),
+    /// where {prompt} stands for gpg's.
+    pub prompt: Option<String>,
 }
 
 /// The parts of a prompt shown. The rest of a description, which pit can't
@@ -101,6 +105,7 @@ impl Default for Config {
             pending: false,
             show: Show::default(),
             intro: None,
+            prompt: None,
         }
     }
 }
@@ -157,6 +162,7 @@ impl Config {
                 },
                 "show" => c.show = Show::parse(&v),
                 "intro" => c.intro = Some(v).filter(|v| !v.trim().is_empty()),
+                "prompt" => c.prompt = Some(v).filter(|v| !v.trim().is_empty()),
                 "gui.pinentry" => c.gui = Some(v).filter(|v| !v.trim().is_empty()),
                 "gui.order" => match v.as_str() {
                     "first" => c.gui_first = true,
@@ -399,6 +405,13 @@ mod tests {
         // A template's escapes, as written in either quotes.
         assert_eq!(Config::parse(r"intro = '\[{key}\]'").intro.as_deref(), Some(r"\[{key}\]"));
         assert_eq!(Config::parse(r#"intro = "\\[{key}\\]""#).intro.as_deref(), Some(r"\[{key}\]"));
+    }
+
+    #[test]
+    fn prompt() {
+        assert_eq!(Config::parse("").prompt, None);
+        assert_eq!(Config::parse("prompt = 'Password:'").prompt.as_deref(), Some("Password:"));
+        assert_eq!(Config::parse("prompt = ' '").prompt, None);
     }
 
     #[test]

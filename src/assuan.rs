@@ -166,6 +166,11 @@ impl State {
         let mut req = self.request(kind);
         req.echo = cfg.echo;
         req.desc = gpg::mend_desc(&req.desc);
+        // A card's prompt keeps gpg's label: it tells a PIN from an Admin
+        // PIN or a Reset Code.
+        if let Some(p) = cfg.prompt.as_deref().filter(|_| kind == Kind::Pin && !gpg::is_card(&req.desc)) {
+            req.prompt = ui::clean(&p.replace("{prompt}", &req.prompt), false);
+        }
         // gpg's own descriptions quote the user ID; ssh's may only give the
         // fingerprint.
         // Card PIN prompts give neither, only the card's number.

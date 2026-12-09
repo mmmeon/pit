@@ -124,6 +124,11 @@ fn on_card(serial: &str, number: &str) -> bool {
         }
 }
 
+/// Whether `desc` is a card's PIN prompt, which names the card.
+pub fn is_card(desc: &str) -> bool {
+    card_number(desc).is_some()
+}
+
 /// The card number in a PIN prompt, without spaces.
 fn card_number(desc: &str) -> Option<String> {
     // The first of the card's details, in any language.

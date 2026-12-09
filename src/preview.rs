@@ -242,6 +242,25 @@ mod tests {
         assert_eq!((confirm.ok.as_str(), confirm.cancel.as_str()), ("Delete key", "No"));
     }
 
+    #[test]
+    fn prompt_replaces_the_passphrase_label_but_not_a_cards() {
+        let en = |id: &'static str| id.to_string();
+        let prompt = |cfg: &Config, name: &str| {
+            let (_, _, kind, make) = SAMPLES.iter().find(|s| s.0 == name).unwrap();
+            request(*make, *kind, &en, cfg).unwrap().prompt
+        };
+        let cfg = Config { prompt: Some("Password:".into()), ..Config::default() };
+        for name in ["key", "retry", "new", "ssh"] {
+            assert_eq!(prompt(&cfg, name), "Password:", "{name}");
+        }
+        assert_eq!(prompt(&cfg, "card"), "PIN:");
+        // Hiding the card's details doesn't make it a passphrase prompt.
+        let hidden = Config { show: crate::config::Show { card: false, ..Default::default() }, ..cfg };
+        assert_eq!(prompt(&hidden, "card"), "PIN:");
+        let cfg = Config { prompt: Some("🔑 {prompt}\x1b[2J".into()), ..Config::default() };
+        assert_eq!(prompt(&cfg, "key"), "🔑 Passphrase:[2J");
+    }
+
     /// Every sample, in every saved and installed language, takes its
     /// translations whole and is read as it is in English.
     #[test]

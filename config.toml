@@ -38,6 +38,13 @@ pending = "never"
 #   show  = "origin intro"
 intro = ''
 
+# prompt: replaces gpg's label before a passphrase; empty = gpg's
+#   {prompt} - gpg's label ("Passphrase:")
+# A card's prompt keeps gpg's, which tells a PIN from an Admin PIN:
+#   prompt = "Password:"
+#   prompt = "🔑 {prompt}"
+prompt = ''
+
 # show: the parts of a prompt shown; empty = none of them
 #   origin --- requesting program
 #   intro ---- gpg's line before the user ID, or yours
