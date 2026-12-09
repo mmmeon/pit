@@ -18,7 +18,9 @@ mod assuan;
 mod config;
 mod gpg;
 mod gui;
+mod l10n;
 mod origin;
+mod preview;
 mod sys;
 mod tmux;
 mod ui;
@@ -58,8 +60,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [flag, dir] if flag == "--ui" => tmux::ui_main(Path::new(dir)),
         [cmd] if cmd == "answer" => answer::main(),
-        [cmd] if cmd == "preview" => assuan::preview(None),
-        [cmd, name] if cmd == "preview" => assuan::preview(Some(name)),
+        [cmd] if cmd == "preview" => preview::preview(None),
+        [cmd, name] if cmd == "preview" => preview::preview(Some(name)),
         [cmd, ..] if cmd == "preview" => Err(io::Error::other("usage: pit preview [NAME]")),
         [flag] if flag == "--help" || flag == "-h" => {
             print!("{HELP}");

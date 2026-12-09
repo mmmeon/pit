@@ -1,0 +1,264 @@
+# Translations of the msgids pit preview uses, from gnupg2's catalogs.
+# Rewrite: PIT_UPDATE_LOCALES=1 cargo test saved_translations
+cs	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n„%.*s“\n%ubitový klíč %s, ID %s,\nvytvořen %s%s.\n%s
+cs	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sČíslo\u1f: %s%%0ADržitel\u1f: %s%%0APočítadlo\u1f: %lu%s
+cs	Bad Passphrase	Špatné heslo
+cs	Delete key	Smazat klíč
+cs	Do you really want to permanently delete the OpenPGP secret key:	Opravdu chcete trvale smazat tajný klíč OpenPGP:
+cs	No	Ne
+cs	Passphrase:	Heslo:
+cs	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Prosím, zadejte heslo pro SSH klíč%%0A  %F%%0A  (%c)
+cs	Please enter the passphrase to unlock the OpenPGP secret key:	Prosím, zadejte heslo, abyste odemkli tajný klíč OpenPGP:
+cs	Please enter the passphrase to%0Aprotect your new key	Pro ochranu svého nového klíče,%0Aprosím, zadejte heslo
+cs	Remaining attempts: %d	Zbývá pokusů: %d
+cs	Repeat:	Znovu:
+cs	SETERROR %s (try %d of %d)	SETERROR %s (pokus %d z %d)
+cs	does not match - try again	neshodují se – zkuste to znovu
+cs	|pinentry-label|_Cancel	|pinentry-label|_Zrušit
+cs	||Please unlock the card	||Prosím, odemkněte kartu
+da	Bad Passphrase	Ugyldig adgangsfrase
+da	No	Nej
+da	Passphrase:	Adgangsfrase:
+da	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Indtast venligst adgangsfrasen for ssh-nøglen%%0A  %F%%0A  (%c)
+da	Please enter the passphrase to%0Aprotect your new key	Indtast venligst adgangsfrasen %0Afor at beskytte din nye nøgle
+da	SETERROR %s (try %d of %d)	SETERROR %s (forsøg %d af %d)
+da	does not match - try again	matcher ikke - prøv igen
+da	|pinentry-label|PIN:	PIN:
+da	|pinentry-label|_Cancel	_Afbryd
+da	|pinentry-label|_OK	_O.k.
+de	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-Bit %s Schlüssel, ID %s,\nerzeugt %s%s.\n%s
+de	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNummer\u1f: %s%%0ABesitzer\u1f: %s%%0AZähler\u1f: %lu%s
+de	Bad Passphrase	Falsches Passwort!
+de	Delete key	Schlüssel löschen
+de	Do you really want to permanently delete the OpenPGP secret key:	Möchten Sie den ausgewählten geheimen OpenPGP Schlüssel wirklich dauerhaft entfernen? (j/N) 
+de	No	Nein
+de	Passphrase:	Passwort:
+de	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Bitte geben Sie das Passwort für den SSH-Schlüssel%%0A  %F%%0A  (%c)%%0Aein.
+de	Please enter the passphrase to unlock the OpenPGP secret key:	Sie benötigen ein Passwort, um den geheimen OpenPGP Schlüssel zu entsperren:
+de	Please enter the passphrase to%0Aprotect your new key	Bitte geben Sie das Passwort ein,%0Aum Ihren Schlüssel zu schützen.
+de	Remaining attempts: %d	Verbliebene Versuche: %d
+de	Repeat:	Nochmal:
+de	SETERROR %s (try %d of %d)	SETERROR %s (Versuch %d von %d)
+de	does not match - try again	Keine Übereinstimmung - bitte nochmal versuchen.
+de	|pinentry-label|PIN:	PIN:
+de	|pinentry-label|_Cancel	_Abbrechen
+de	|pinentry-label|_OK	_OK
+de	||Please unlock the card	||Bitte entsperren Sie die Karte
+es	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\nclave de %u-bit %s, ID %s,\ncreada el %s%s.\n%s
+es	Bad Passphrase	Frase contraseña errónea
+es	Delete key	Borrar clave
+es	Do you really want to permanently delete the OpenPGP secret key:	De verdad quiere borrar para siempre la clave secreta OpenPGP:
+es	Passphrase:	Frase contraseña:
+es	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Por favor introduzca la frase contraseña para la clave ssh %%0A %F%%0A  (%c)
+es	Please enter the passphrase to unlock the OpenPGP secret key:	Introduzca frase contraseña para desbloquear la clave secreta OpenPGP:
+es	Please enter the passphrase to%0Aprotect your new key	Por favor introduzca frase contraseña para%0Aproteger su nueva clave
+es	Remaining attempts: %d	Intentos disponibles: %d
+es	Repeat:	Repetir:
+es	SETERROR %s (try %d of %d)	SETERROR %s (intento %d de %d)
+es	does not match - try again	no coincide - reinténtelo
+es	|pinentry-label|_Cancel	|pinentry-label|_Cancelar
+es	||Please unlock the card	||Por favor desbloquee la tarjeta
+fr	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-bit %s clef, ID %s,\ncréée %s%s.\n%s
+fr	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNuméro\u1f: %s%%0ATitulaire\u1f: %s%%0ACounter\u1f: %lu%s
+fr	Bad Passphrase	Mauvaise phrase secrète
+fr	Delete key	Supprimer la clef
+fr	Do you really want to permanently delete the OpenPGP secret key:	Voulez-vous vraiment supprimer de façon permanente la clef secrète OpenPGP :
+fr	No	Non
+fr	PIN:	PIN :
+fr	Passphrase:	Phrase secrète :
+fr	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Veuillez entrer la phrase secrète pour la clef SSH%%0A  %F%%0A  (%c)
+fr	Please enter the passphrase to unlock the OpenPGP secret key:	Veuillez entrer la phrase secrète pour déverrouiller la clef secrète OpenPGP :
+fr	Please enter the passphrase to%0Aprotect your new key	Veuillez entrer la phrase secrète%0Apour protéger la nouvelle clef
+fr	Remaining attempts: %d	Essais restants  : %d
+fr	Repeat:	Répéter :
+fr	SETERROR %s (try %d of %d)	SETERROR %s (essai %d sur %d)
+fr	does not match - try again	ne correspond pas — veuillez réessayer
+fr	|pinentry-label|PIN:	|pinentry-label|Code personnel :
+fr	|pinentry-label|_Cancel	|pinentry-label|_Annuler
+fr	||Please unlock the card	||Veuillez déverrouiller la carte
+it	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-bit chiave %s, ID %s,\ncreato %s%s.\n%s
+it	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNumero: %s%%0AHolder: %s%%0ACounter: %lu%s
+it	Bad Passphrase	Passphrase non valido
+it	Delete key	Elimina chiave
+it	Do you really want to permanently delete the OpenPGP secret key:	Si desidera eliminare definitivamente la chiave segreta OpenPGP:
+it	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Immettere la passphrase per la chiave ssh%%0A %F%%0A (%c)
+it	Please enter the passphrase to unlock the OpenPGP secret key:	Immettere la passphrase per sbloccare la chiave segreta OpenPGP:
+it	Please enter the passphrase to%0Aprotect your new key	Immettere la passphrase a%0Aproteggere la nuova chiave
+it	Remaining attempts: %d	Tentativi rimanenti: %d
+it	Repeat:	Ripeti:
+it	SETERROR %s (try %d of %d)	SETERROR %s (provare %d di %d)
+it	does not match - try again	non corrisponde - riprova
+it	||Please unlock the card	||Si prega di sbloccare la carta
+ja	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%uビット%s鍵, ID %s,\n作成日付 %s%s.\n%s
+ja	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%s番号\u1f: %s%%0A保持者\u1f: %s%%0Aカウンタ\u1f: %lu%s
+ja	Bad Passphrase	パスフレーズが不正です
+ja	Delete key	鍵を削除する
+ja	Do you really want to permanently delete the OpenPGP secret key:	選択したOpenPGP秘密鍵を本当に永久に削除しますか? (y/N) 
+ja	No	いいえ
+ja	Passphrase:	パスフレーズ:
+ja	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	以下のssh鍵に対するパスフレーズを入力してください:%%0A  %F%%0A  (%c)
+ja	Please enter the passphrase to unlock the OpenPGP secret key:	OpenPGPの秘密鍵のロックを解除するためにパスフレーズを入力してください:
+ja	Please enter the passphrase to%0Aprotect your new key	新しい鍵を保護するために、%0Aパスフレーズを入力してください。
+ja	Remaining attempts: %d	残された試行回数: %d
+ja	Repeat:	繰り返し:
+ja	SETERROR %s (try %d of %d)	SETERROR %s (現在 %d / 最大 %d)
+ja	does not match - try again	一致しません - もう一度
+ja	|pinentry-label|_Cancel	|pinentry-label|キャンセル(_C)
+ja	||Please unlock the card	||カードをアンロックしてください
+nb	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n«%.*s»\n%u-bit %s-nøkkel, ID %s,\nopprettet %s%s.\n%s
+nb	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNummer\\x1f: %s%%0AHolder\\x1f: %s%%0ATeller\\x1f: %lu%s
+nb	Bad Passphrase	Ugyldig passordfrase
+nb	Delete key	Slett nøkkel
+nb	Do you really want to permanently delete the OpenPGP secret key:	Er du sikker på at du vil slette følgende hemmelige OpenPGP-nøkkel:
+nb	No	Nei
+nb	Passphrase:	Passordfrase:
+nb	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Skriv inn passordfrase for ssh-nøkkel%%0A  %F%%0A  (%c)
+nb	Please enter the passphrase to unlock the OpenPGP secret key:	Skriv inn passordfrase for å låse opp hemmelig OpenPGP-nøkkel:
+nb	Please enter the passphrase to%0Aprotect your new key	Skriv inn passordfrase for å%0Abeskytte ny nøkkel
+nb	Remaining attempts: %d	Gjenstående forsøk: %d
+nb	Repeat:	Gjenta:
+nb	SETERROR %s (try %d of %d)	SETERROR %s (forsøk %d av %d)
+nb	does not match - try again	feil. Prøv igjen
+nb	|pinentry-label|_Cancel	|pinentry-label|_Avbryt
+nb	||Please unlock the card	||Lås opp kort
+nl	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-bits %s-sleutel, ID %s,\naangemaakt op %s%s.\n%s
+nl	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNummer\u1f: %s%%0AHouder\u1f: %s%%0ATeller\u1f: %lu%s
+nl	Bad Passphrase	Slechte wachtwoordzin
+nl	Delete key	Sleutel verwijderen
+nl	Do you really want to permanently delete the OpenPGP secret key:	Wilt u de geheime OpenPGP-sleutel echt permanent verwijderen:
+nl	No	Nee
+nl	PIN:	PINCODE:
+nl	Passphrase:	Wachtwoordzin:
+nl	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Voer de wachtwoordzin in voor de ssh-sleutel%%0A  %F%%0A  (%c)
+nl	Please enter the passphrase to unlock the OpenPGP secret key:	Voer de wachtwoordzin in om de geheime OpenPGP-sleutel te ontgrendelen:
+nl	Please enter the passphrase to%0Aprotect your new key	Gelieve de wachtwoordzin in te voeren ter%0Abeveiliging van uw nieuwe sleutel
+nl	Remaining attempts: %d	Resterende pogingen: %d
+nl	Repeat:	Herhaal:
+nl	SETERROR %s (try %d of %d)	SETERROR %s (poging %d van %d)
+nl	does not match - try again	komt niet overeen - probeer opnieuw
+nl	|pinentry-label|PIN:	|pinentry-label|Pincode:
+nl	|pinentry-label|_Cancel	|pinentry-label|_Annuleren
+nl	||Please unlock the card	||Gelieve de kaart te ontgrendelen
+pl	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n„%.*s”\nklucz %u-bitowy %s, ID %s,\nutworzony %s%s.\n%s
+pl	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNumer\u1f: %s%%0AWłaściciel\u1f: %s%%0ALicznik\u1f: %lu%s
+pl	Bad Passphrase	Niepoprawne hasło
+pl	Delete key	Usuń klucz
+pl	Do you really want to permanently delete the OpenPGP secret key:	Czy na pewno trwale usunąć klucz prywatny OpenPGP:
+pl	No	Nie
+pl	Passphrase:	Hasło:
+pl	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Proszę wprowadzić hasło dla klucza ssh%%0A  %F%%0A  (%c)
+pl	Please enter the passphrase to unlock the OpenPGP secret key:	Proszę wprowadzić hasło do odbezpieczenia klucza prywatnego OpenPGP:
+pl	Please enter the passphrase to%0Aprotect your new key	Proszę wprowadzić hasło do%0Azabezpieczenia swojego nowego klucza
+pl	Remaining attempts: %d	Pozostało prób: %d
+pl	Repeat:	Powtórzenie:
+pl	SETERROR %s (try %d of %d)	SETERROR %s (próba %d z %d)
+pl	does not match - try again	nie pasują - proszę spróbować jeszcze raz
+pl	|pinentry-label|_Cancel	|pinentry-label|_Anuluj
+pl	||Please unlock the card	||Proszę odblokować kartę
+pt	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-bit chave %s, ID %s,\ncriada %s%s.\n%s
+pt	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sNúmero\u1f: %s%%0ATitular\u1f: %s%%0AContador\u1f: %lu%s
+pt	Bad Passphrase	Frase-secreta inválida
+pt	Delete key	Apagar chave
+pt	Do you really want to permanently delete the OpenPGP secret key:	De certeza que você deseja apagar permanentemente a chave secreta OpenPGP:
+pt	No	Não
+pt	Passphrase:	Frase-secreta:
+pt	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Introduza a frase-secreta da chave ssh%%0A  %F%%0A  (%c)
+pt	Please enter the passphrase to unlock the OpenPGP secret key:	Introduza a frase-secreta para desbloquear a chave secreta OpenPGP:
+pt	Please enter the passphrase to%0Aprotect your new key	Introduza a frase-secreta para%0Aproteger a sua nova chave
+pt	Remaining attempts: %d	Tentativas restantes: %d
+pt	Repeat:	Repetir:
+pt	SETERROR %s (try %d of %d)	SETERROR %s (tentativa %d de %d)
+pt	does not match - try again	não corresponde - tente novamente
+pt	|pinentry-label|_Cancel	|pinentry-label|_Cancelar
+pt	||Please unlock the card	||Desbloqueie o cartão
+ru	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u-битный ключ %s, идентификатор %s,\nсоздан %s%s.\n%s
+ru	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sНомер\u1f: %s%%0AДержатель\u1f: %s%%0AСчетчик\u1f: %lu%s
+ru	Bad Passphrase	Неверная фраза-пароль
+ru	Delete key	Удалить ключ
+ru	Do you really want to permanently delete the OpenPGP secret key:	Вы действительно хотите навсегда удалить секретный ключ OpenPGP:
+ru	No	Нет
+ru	Passphrase:	Фраза-пароль:
+ru	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Введите фразу-пароль для ключа ssh%%0A  %F%%0A  (%c)
+ru	Please enter the passphrase to unlock the OpenPGP secret key:	Введите фразу-пароль для разблокировки секретного ключа OpenPGP:
+ru	Please enter the passphrase to%0Aprotect your new key	Введите фразу-пароль%0Aдля защиты нового ключа
+ru	Remaining attempts: %d	Осталось попыток: %d
+ru	Repeat:	Повторите:
+ru	SETERROR %s (try %d of %d)	SETERROR %s (попытка %d из %d)
+ru	does not match - try again	не подходит - попробуйте еще раз
+ru	|pinentry-label|_Cancel	|pinentry-label|Отмена (_C)
+ru	||Please unlock the card	||Разблокируйте карту
+sv	Bad Passphrase	Felaktig lösenfras
+sv	No	Nej
+sv	Passphrase:	Lösenfras:
+sv	SETERROR %s (try %d of %d)	SETERROR %s (försök %d av %d)
+sv	does not match - try again	stämmer inte överens - försök igen
+sv	|pinentry-label|PIN:	PIN-kod:
+sv	|pinentry-label|_Cancel	_Avbryt
+sv	|pinentry-label|_OK	_OK
+tr	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u bit %s anahtarı, %s kimliği,\n%s%s tarihinde oluşturuldu.\n%s
+tr	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%sSayı\u1f: %s%%0Aİyesi\u1f: %s%%0ASayaç\u1f: %lu%s
+tr	Bad Passphrase	Anahtar parolası kötü
+tr	Delete key	Anahtarı sil
+tr	Do you really want to permanently delete the OpenPGP secret key:	OpenPGP gizli anahtarını kalıcı olarak silmek istediğinize emin misiniz:
+tr	No	Hayır
+tr	Passphrase:	Anahtar Parolası:
+tr	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Lütfen%%0A  %F%%0A  (%c) ssh anahtarı için anahtar parolasını giriniz
+tr	Please enter the passphrase to unlock the OpenPGP secret key:	OpenPGP gizli anahtarının kilidini açmak için anahtar parolasını girin:
+tr	Please enter the passphrase to%0Aprotect your new key	Yeni anahtarınızı korumak için lütfen anahtar%0Aparolanızı girin
+tr	Remaining attempts: %d	Kalan deneme sayısı: %d
+tr	Repeat:	Yinele:
+tr	SETERROR %s (try %d of %d)	SETERROR %s (%d/%d dene)
+tr	does not match - try again	eşleşmiyor - yeniden deneyin
+tr	|pinentry-label|PIN:	PIN:
+tr	|pinentry-label|_Cancel	İ_ptal
+tr	|pinentry-label|_OK	_Tamam
+tr	||Please unlock the card	||Lütfen kart kilidini açın
+uk	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n«%.*s»\n%u-бітовий ключ %s, ід. %s,\nстворено %s%s.\n%s
+uk	Bad Passphrase	Помилковий пароль
+uk	Delete key	Вилучити ключ
+uk	Do you really want to permanently delete the OpenPGP secret key:	Справді хочете остаточно вилучити закритий ключ OpenPGP:
+uk	No	Ні
+uk	PIN:	Пінкод:
+uk	Passphrase:	Пароль:
+uk	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	Будь ласка, вкажіть пароль до ключа ssh%%0A  %F%%0A  (%c)
+uk	Please enter the passphrase to unlock the OpenPGP secret key:	Вкажіть пароль для розблокування закритого ключа OpenPGP:
+uk	Please enter the passphrase to%0Aprotect your new key	Вкажіть пароль до%0Aз метою захисту вашого нового ключа
+uk	Repeat:	Повторіть:
+uk	SETERROR %s (try %d of %d)	SETERROR %s (спроба %d з %d)
+uk	does not match - try again	паролі не збігаються, повторіть спробу
+uk	|pinentry-label|PIN:	Пінкод:
+uk	|pinentry-label|_Cancel	_Скасувати
+uk	|pinentry-label|_OK	_Гаразд
+uk	||Please unlock the card	||Будь ласка, розблокуйте картку
+zh_CN	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u 位 %s 密钥，标识 %s，\n创建于 %s%s.\n%s
+zh_CN	%sNumber\u1f: %s%%0AHolder\u1f: %s%%0ACounter\u1f: %lu%s	%s数字\u1f: %s%%0A持有者\u1f: %s%%0A计数\u1f: %lu%s
+zh_CN	Bad Passphrase	错误的密码
+zh_CN	Delete key	删除密钥
+zh_CN	Do you really want to permanently delete the OpenPGP secret key:	您真的想要永久删除此 OpenPGP 私密密钥吗：
+zh_CN	No	否
+zh_CN	PIN:	PIN：
+zh_CN	Passphrase:	密码：
+zh_CN	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	请输入 ssh 密钥 %%0A  %F%%0A  (%c)  的密码
+zh_CN	Please enter the passphrase to unlock the OpenPGP secret key:	请输入密码以解锁 OpenPGP 私钥：
+zh_CN	Please enter the passphrase to%0Aprotect your new key	请输入密码以%0A保护您的新密钥
+zh_CN	Remaining attempts: %d	剩余尝试：%d
+zh_CN	Repeat:	重复：
+zh_CN	SETERROR %s (try %d of %d)	SETERROR %s（尝试第%d个，共%d个）
+zh_CN	does not match - try again	不匹配 - 请重试
+zh_CN	|pinentry-label|PIN:	|pinentry-label|PIN：
+zh_CN	|pinentry-label|_Cancel	|pinentry-label|取消(_C)
+zh_CN	|pinentry-label|_OK	|pinentry-label|确认(_O)
+zh_CN	||Please unlock the card	||请解锁卡片
+zh_TW	%s\n"%.*s"\n%u-bit %s key, ID %s,\ncreated %s%s.\n%s	%s\n"%.*s"\n%u 位元長的 %s 金鑰, ID %s,\n建立於 %s%s.\n%s
+zh_TW	Bad Passphrase	不良的密語
+zh_TW	Delete key	刪除金鑰
+zh_TW	Do you really want to permanently delete the OpenPGP secret key:	你是否真的想要永久刪除 OpenPGP 私鑰:
+zh_TW	Passphrase:	密語:
+zh_TW	Please enter the passphrase for the ssh key%%0A  %F%%0A  (%c)	請輸入此 ssh 金鑰的密語 %%0A  %F%%0A  (%c)
+zh_TW	Please enter the passphrase to unlock the OpenPGP secret key:	請輸入密語來解鎖 OpenPGP 私鑰:
+zh_TW	Please enter the passphrase to%0Aprotect your new key	請輸入密語至%0A以保護你的新金鑰
+zh_TW	Repeat:	重複:
+zh_TW	SETERROR %s (try %d of %d)	SETERROR %s (第 %d 次嘗試, 最多 %d 次)
+zh_TW	does not match - try again	前後不一致 - 請再試一次
+zh_TW	|pinentry-label|PIN:	|pinentry-label|個人識別碼 (PIN):
+zh_TW	|pinentry-label|_Cancel	|pinentry-label|取消 (_C)

@@ -40,7 +40,9 @@
 `pit preview` lists sample prompts (a key, a wrong passphrase, a new
 passphrase, a card, ssh, a confirmation), and `pit preview NAME` shows one
 with your settings, one at a time: a popup in tmux, in place elsewhere.
-Nothing typed is kept, and no key or card is looked up.
+The samples are made from gnupg's own messages, in your language when its
+translation is installed, as gpg-agent would send them. Nothing typed is
+kept, and no key or card is looked up.
 
 ## screenshots
 

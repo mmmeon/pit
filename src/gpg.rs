@@ -756,41 +756,19 @@ mod tests {
         assert_eq!(trim_desc("Enter the PIN", &show, Some("x")), "Enter the PIN");
     }
 
-    /// The msgids of a card PIN prompt's pieces.
-    const CARD_KEYS: [&str; 3] =
-        ["Please unlock the card", "%sNumber\u{1f}: %s%%0AHolder\u{1f}: %s%%0ACounter\u{1f}: %lu%s", "Remaining attempts: %d"];
-
-    /// A card PIN prompt as scdaemon and gpg-agent put it together from a
-    /// translation's `[unlock, details, attempts]`: number 0006 30774964, no
-    /// holder, counter 12, two tries left.
-    fn card_prompt(t: [&str; 3]) -> String {
-        let mut details = t[1].to_string();
-        for arg in ["", "0006 30774964", "", "12", ""] {
-            // Skip each %% pair while looking for the next conversion.
-            let mut from = 0;
-            let found = loop {
-                let Some(j) = details[from..].find('%').map(|j| from + j) else { break None };
-                if details[j..].starts_with("%%") {
-                    from = j + 2;
-                    continue;
-                }
-                let end = details[j..].find(['s', 'u']).map_or(j + 1, |k| j + k + 1);
-                break Some((j, end));
-            };
-            let (i, end) = found.expect("as many conversions as arguments");
-            details.replace_range(i..end, arg);
-        }
-        let details = details.replace("%%0A", "\n");
-        let desc = format!("{}\n\n{details}\n\n{}", t[0], t[2].replace("%d", "2"));
-        mend_desc(&desc)
+    /// A card PIN prompt as scdaemon and gpg-agent put it together in the
+    /// language `t` gives: number 0006 30774964, no holder, counter 12, two
+    /// tries left.
+    fn card_prompt(t: crate::l10n::Tr) -> String {
+        let desc = crate::preview::card_desc(t, "0006 30774964", "", "12", "2");
+        mend_desc(&String::from_utf8_lossy(&crate::assuan::unescape(desc)))
     }
 
     /// Fails naming the language when pit misreads its card prompt.
-    fn check_card_prompt(lang: &str, t: [&str; 3]) {
-        let desc = card_prompt(t);
+    fn check_card_prompt(lang: &str, desc: &str) {
         let at = |what: &str| format!("{lang}: {what} in {desc:?}");
-        assert_eq!(card_number(&desc).as_deref(), Some("000630774964"), "{}", at("card number"));
-        let named = add_name(&desc, "User <a@x>");
+        assert_eq!(card_number(desc).as_deref(), Some("000630774964"), "{}", at("card number"));
+        let named = add_name(desc, "User <a@x>");
         let all = Show::default();
         let out = trim_desc(&named, &all, Some("{card}|{attempts}"));
         assert!(out.starts_with("0006 30774964|2\n"), "{}: got {out:?}", at("placeholders"));
@@ -809,143 +787,14 @@ mod tests {
         eprintln!("{lang}\n       {read}\n       shown:  {}\n       hidden: {left}", details.join(" / "));
     }
 
-    /// The saved translations of a card prompt's pieces, one language a
-    /// line: its name, then `CARD_KEYS` translated, tab-separated.
-    const CARD_TSV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/gnupg-card.tsv");
-
-    fn tsv_escape(s: &str) -> String {
-        s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\u{1f}', "\\u1f")
-    }
-
-    fn tsv_unescape(s: &str) -> String {
-        let mut out = String::new();
-        let mut chars = s.chars();
-        while let Some(c) = chars.next() {
-            if c != '\\' {
-                out.push(c);
-                continue;
-            }
-            match chars.next() {
-                Some('t') => out.push('\t'),
-                Some('n') => out.push('\n'),
-                Some('u') => {
-                    let hex: String = chars.by_ref().take(2).collect();
-                    out.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
-                }
-                Some(c) => out.push(c),
-                None => out.push('\\'),
-            }
-        }
-        out
-    }
-
-    type CardRows = std::collections::BTreeMap<String, [String; 3]>;
-
-    fn read_card_tsv(text: &str) -> CardRows {
-        text.lines()
-            .filter(|l| !l.starts_with('#') && !l.is_empty())
-            .map(|row| {
-                let cols: Vec<String> = row.split('\t').map(tsv_unescape).collect();
-                let [lang, a, b, c] = <[String; 4]>::try_from(cols).unwrap_or_else(|_| panic!("bad row {row:?}"));
-                (lang, [a, b, c])
-            })
-            .collect()
-    }
-
-    fn write_card_tsv(rows: &CardRows) -> String {
-        let mut out = String::from("# Card prompt translations from gnupg2's catalogs, for src/gpg.rs's tests.\n");
-        out.push_str("# Rewrite: PIT_UPDATE_LOCALES=1 cargo test reads_card_prompts\n");
-        for (lang, t) in rows {
-            let cols: Vec<String> = std::iter::once(lang.as_str()).chain(t.iter().map(String::as_str)).map(tsv_escape).collect();
-            out.push_str(&cols.join("\t"));
-            out.push('\n');
-        }
-        out
-    }
-
-    /// The messages in a gettext .mo file.
-    fn mo_catalog(b: &[u8]) -> Vec<(String, String)> {
-        let u32_at = |i: usize| b.get(i..i + 4).map_or(0, |w| u32::from_le_bytes(w.try_into().unwrap()) as usize);
-        if u32_at(0) != 0x9504_12de {
-            return Vec::new();
-        }
-        let (n, ids, strs) = (u32_at(8), u32_at(12), u32_at(16));
-        let text = |table: usize, i: usize| {
-            let (len, off) = (u32_at(table + 8 * i), u32_at(table + 8 * i + 4));
-            b.get(off..off + len).map_or_else(String::new, |t| String::from_utf8_lossy(t).into_owned())
-        };
-        (0..n).map(|i| (text(ids, i), text(strs, i))).collect()
-    }
-
-    /// The card prompt's pieces in each gnupg2 translation installed under
-    /// $PIT_LOCALE_DIR, else /usr/share/locale, and in English; empty where
-    /// there's no gnupg2. Those it leaves untranslated are left out.
-    fn installed_card_rows() -> CardRows {
-        let dir = std::env::var("PIT_LOCALE_DIR").unwrap_or_else(|_| "/usr/share/locale".into());
-        let english = CARD_KEYS.map(String::from);
-        let mut rows = CardRows::new();
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let lang = e.file_name().to_string_lossy().into_owned();
-            let Ok(bytes) = fs::read(e.path().join("LC_MESSAGES/gnupg2.mo")) else { continue };
-            if lang.contains('@') {
-                continue;
-            }
-            let cat = mo_catalog(&bytes);
-            let get = |k: &str| cat.iter().find(|(id, _)| id == k).map_or(k.to_string(), |(_, s)| s.clone());
-            let t = CARD_KEYS.map(get);
-            if t != english {
-                rows.insert(lang, t);
-            }
-        }
-        if !rows.is_empty() {
-            rows.insert("en".into(), english);
-        }
-        rows
-    }
-
-    /// Every saved and installed translation of a card prompt is read right.
-    /// The saved ones (tests/data/gnupg-card.tsv) keep the test meaningful
-    /// where gnupg isn't installed; the installed ones catch a gnupg upgrade.
-    /// With no saved file the installed ones make it; PIT_UPDATE_LOCALES=1
-    /// rewrites it from them, keeping saved languages not installed here.
+    /// Every saved and installed translation of a card prompt is read
+    /// right (see l10n::saved for where they're from), and so is English.
     #[test]
     fn reads_card_prompts_in_gnupgs_languages() {
-        let saved = fs::read_to_string(CARD_TSV).map(|t| read_card_tsv(&t)).unwrap_or_default();
-        let installed = installed_card_rows();
-        // Each translation once, marked where it's from.
-        for (lang, t) in &saved {
-            let from = match installed.get(lang) {
-                Some(i) if i == t => "saved, installed",
-                Some(_) => "saved",
-                None => "saved, not installed",
-            };
-            check_card_prompt(&format!("{lang} ({from})"), [&t[0], &t[1], &t[2]]);
+        check_card_prompt("en", &card_prompt(&|id| id.to_string()));
+        for (lang, msgs) in &crate::l10n::saved::all() {
+            check_card_prompt(lang, &card_prompt(&crate::l10n::saved::tr(msgs)));
         }
-        for (lang, t) in installed.iter().filter(|(l, t)| saved.get(*l) != Some(t)) {
-            check_card_prompt(&format!("{lang} (installed, not saved)"), [&t[0], &t[1], &t[2]]);
-        }
-        let mut merged = saved.clone();
-        merged.extend(installed.clone());
-        let update = std::env::var_os("PIT_UPDATE_LOCALES").is_some();
-        if merged != saved && (update || saved.is_empty()) {
-            fs::write(CARD_TSV, write_card_tsv(&merged)).expect("write the saved translations");
-            eprintln!("wrote {} languages to {CARD_TSV}", merged.len());
-        } else if merged != saved {
-            let new: Vec<&str> = merged.iter().filter(|(l, t)| saved.get(*l) != Some(t)).map(|(l, _)| l.as_str()).collect();
-            eprintln!("installed gnupg differs from {CARD_TSV} in {new:?}; save with PIT_UPDATE_LOCALES=1");
-        }
-        // The shapes that once broke: no marks, marks as text, a full-width
-        // colon; and the usual ones.
-        for lang in ["en", "de", "it", "nb", "zh_CN", "fr", "ja", "ru"] {
-            assert!(merged.contains_key(lang), "{lang} is neither saved nor installed");
-        }
-    }
-
-    #[test]
-    fn card_tsv_round_trips() {
-        let rows: CardRows = [("x".to_string(), ["a\tb".to_string(), "N\u{1f}: %%0A\\x1f".into(), "c\nd".into()])].into();
-        assert_eq!(read_card_tsv(&write_card_tsv(&rows)), rows);
-        assert_eq!(mo_catalog(b"short"), []);
     }
 
     #[test]

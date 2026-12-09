@@ -73,7 +73,7 @@ fn text(arg: &str, lines: bool) -> String {
 
 /// What gpg-agent has told us so far.
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     desc: Option<String>,
     prompt: Option<String>,
     error: Option<String>,
@@ -160,21 +160,17 @@ impl State {
         }
     }
 
-    /// The request as it's shown, with the settings applied. Without
-    /// `lookup`, no key or card is looked up to name in the description.
-    fn describe(&self, kind: Kind, cfg: &Config, lookup: bool) -> Request {
+    /// The request as it's shown, with the settings applied. A description
+    /// that names no user ID gets the one `lookup` finds for it.
+    pub(crate) fn describe(&self, kind: Kind, cfg: &Config, lookup: impl FnOnce(&str) -> Option<String>) -> Request {
         let mut req = self.request(kind);
         req.echo = cfg.echo;
         req.desc = gpg::mend_desc(&req.desc);
         // gpg's own descriptions quote the user ID; ssh's may only give the
         // fingerprint.
         // Card PIN prompts give neither, only the card's number.
-        if lookup
-            && gpg::quoted_name(&req.desc).is_none()
-            && let Some(name) = match self.keyinfo.as_deref() {
-                Some(k) => gpg::key_name(k),
-                None => gpg::card_name(&req.desc),
-            }
+        if gpg::quoted_name(&req.desc).is_none()
+            && let Some(name) = lookup(&req.desc)
         {
             req.desc = gpg::add_name(&req.desc, &name);
         }
@@ -185,7 +181,10 @@ impl State {
     /// Asks the user. Err says why there's nowhere to ask.
     fn ask(&mut self, kind: Kind) -> io::Result<Result<Outcome, String>> {
         let cfg = Config::load();
-        let mut req = self.describe(kind, &cfg, true);
+        let mut req = self.describe(kind, &cfg, |desc| match self.keyinfo.as_deref() {
+            Some(k) => gpg::key_name(k),
+            None => gpg::card_name(desc),
+        });
         let owner = self.requester();
         let mut tried_gui = false;
         // The popup can land far from the command that asked; say which.
@@ -355,7 +354,7 @@ impl State {
     }
 }
 
-type Failure = (u32, String);
+pub(crate) type Failure = (u32, String);
 
 fn fail(code: u32, msg: &str) -> Result<(), Failure> {
     Err((code, msg.to_string()))
@@ -437,7 +436,7 @@ pub fn serve(args: &[String]) -> io::Result<()> {
 }
 
 /// Runs one command, writing any status and data lines to `out`.
-fn handle(st: &mut State, cmd: &str, arg: &str, out: &mut impl Write) -> io::Result<Result<(), Failure>> {
+pub(crate) fn handle(st: &mut State, cmd: &str, arg: &str, out: &mut impl Write) -> io::Result<Result<(), Failure>> {
     let set = |v: &mut Option<String>| *v = Some(text(arg, false));
     match cmd {
         "OPTION" => st.option(arg),
@@ -515,85 +514,6 @@ fn handle(st: &mut State, cmd: &str, arg: &str, out: &mut impl Write) -> io::Res
         _ => return Ok(fail(ERR_ASS_UNKNOWN_CMD, "Unknown IPC command")),
     }
     Ok(Ok(()))
-}
-
-const KEY_DESC: &str = "SETDESC Please enter the passphrase to unlock the OpenPGP secret key:%0A\
-    \"First Last (work) <last@example.org>\"%0A255-bit EDDSA key, ID 3AA5C34371567BD2,%0Acreated 2024-03-01.";
-
-/// Prompts `pit preview` can show: name, what it is, and the commands that
-/// set it up (then GETPIN, CONFIRM or MESSAGE as `kind`).
-const SAMPLES: &[(&str, &str, Kind, &[&str])] = &[
-    ("key", "unlocking a key", Kind::Pin, &[KEY_DESC, "SETPROMPT Passphrase:"]),
-    ("retry", "a wrong passphrase, asked again", Kind::Pin, &[KEY_DESC, "SETPROMPT Passphrase:", "SETERROR Bad passphrase (try 2 of 3)"]),
-    ("new", "choosing a passphrase, typed twice", Kind::Pin, &[
-        "SETDESC Please enter the passphrase to protect the new key:%0A\"First Last <last@example.org>\"",
-        "SETPROMPT Passphrase:", "SETREPEAT Repeat:"]),
-    // The card's user ID is quoted ahead of its details, as it is once pit
-    // has found it; a preview looks nothing up.
-    ("card", "a card's PIN", Kind::Pin, &[
-        "SETDESC Please unlock the card%0A\"First Last <last@example.org>\"%0A%0ANumber: D276 0001 2401 0200 0006 1234 5678 0000%0AHolder: First Last%0ACounter: 12%0A%0ARemaining attempts: 2",
-        "SETPROMPT PIN:"]),
-    ("ssh", "an ssh key", Kind::Pin, &[
-        "SETDESC Please enter the passphrase for the ssh key%0A  SHA256:3yYhPjqQm0JgVKzq2s6s8LgEw3x4n5B9o0Xq7tZc1uA \"last@laptop\"",
-        "SETPROMPT Passphrase:"]),
-    ("confirm", "a yes/no question", Kind::Confirm, &["SETDESC Do you really want to delete this key?%0A\"First Last <last@example.org>\"", "SETOK _Delete", "SETCANCEL _Keep"]),
-];
-
-/// `pit preview [NAME]`: shows one sample prompt with the settings applied,
-/// as a popup of the configured style in tmux and in place elsewhere.
-/// Nothing typed is kept or shown, and no key or card is looked up.
-pub fn preview(name: Option<&str>) -> io::Result<()> {
-    let Some(name) = name else {
-        println!("usage: pit preview NAME\n");
-        for (name, what, ..) in SAMPLES {
-            println!("  {name:8} {what}");
-        }
-        return Ok(());
-    };
-    let Some((_, _, kind, lines)) = SAMPLES.iter().find(|s| s.0 == name) else {
-        let names: Vec<_> = SAMPLES.iter().map(|s| s.0).collect();
-        return Err(io::Error::other(format!("no sample {name:?}; try one of: {}", names.join(", "))));
-    };
-    let cfg = Config::load();
-    let mut st = State::default();
-    let mut sink = Vec::new();
-    for line in *lines {
-        let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
-        handle(&mut st, cmd, arg, &mut sink)?.map_err(|(_, m)| io::Error::other(m))?;
-    }
-    let mut req = st.describe(*kind, &cfg, false);
-    if cfg.show.origin {
-        req.origin = "git commit".into();
-    }
-    // A popup if there's a tmux client to show it on, else, or if it can't
-    // be set up, here. Nobody else is told: nothing is waiting.
-    let popup = tmux::find_client().filter(|_| env::var_os("TMUX").is_some()).and_then(|client| {
-        req.style = cfg.style;
-        let lay = ui::layout(&req, client.width.saturating_sub(4));
-        req.width = lay.width;
-        tmux::prompt(&client, &req, &lay, None, false).ok().flatten()
-    });
-    let outcome = match popup {
-        Some(o) => o,
-        None => {
-            let tty = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
-            req.style = Style::Bar;
-            req.width = sys::winsize(tty.as_raw_fd()).map_or(78, |(cols, _)| cols).saturating_sub(2);
-            let out = ui::run(&tty, &req, None, true, None)?;
-            // The prompt clears itself when done.
-            println!();
-            out
-        }
-    };
-    println!("{}", match outcome {
-        Outcome::Pin { repeated: true, .. } => "entered, twice",
-        Outcome::Pin { .. } => "entered",
-        Outcome::Ok => "ok",
-        Outcome::NotOk => "not ok",
-        Outcome::Timeout => "timed out",
-        _ => "cancelled",
-    });
-    Ok(())
 }
 
 #[cfg(test)]
