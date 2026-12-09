@@ -256,7 +256,8 @@ enum Part {
     /// ssh's one line holding the key's fingerprint and, after it, the
     /// quoted name: both the key and the identity.
     Print,
-    /// The key's comment, in parentheses under ssh's fingerprint.
+    /// The key's comment, in parentheses under ssh's fingerprint. Some
+    /// translations go on after it with the rest of the intro.
     Comment,
     /// A card's details: "Number: ...", then "Holder: ", "Counter: ".
     Card,
@@ -271,6 +272,26 @@ fn split_print(l: &str) -> Option<(&str, &str)> {
     let t = l.trim();
     let (fp, rest) = t.split_once(char::is_whitespace).map_or((t, ""), |(a, b)| (a, b.trim()));
     (is_fingerprint(fp) && (rest.is_empty() || rest.starts_with('"'))).then_some((fp, rest))
+}
+
+/// ssh's comment line split into the comment, in its parentheses, and
+/// what a translation puts after it ("(me@host) için ..."). None for a
+/// line that doesn't start with one.
+fn split_comment(l: &str) -> Option<(&str, &str)> {
+    let t = l.trim();
+    if !t.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0;
+    let close = t.char_indices().find(|&(_, c)| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth == 0
+    });
+    match close {
+        Some((i, _)) => Some((&t[..=i], t[i + 1..].trim())),
+        // Unbalanced inside: all of it, if it closes.
+        None => t.ends_with(')').then_some((t, "")),
+    }
 }
 
 fn words(l: &str) -> impl Iterator<Item = &str> {
@@ -394,7 +415,7 @@ fn parts(desc: &str) -> Vec<(Part, &str)> {
             Part::Card
         } else if Some(i) == attempts {
             Part::Attempts
-        } else if t.starts_with('(') && t.ends_with(')') && i > 0 && split_print(lines[i - 1]).is_some() {
+        } else if split_comment(t).is_some() && i > 0 && split_print(lines[i - 1]).is_some() {
             Part::Comment
         } else if Some(i) == identity {
             if split_print(t).is_some() { Part::Print } else { Part::Identity }
@@ -471,8 +492,7 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
     let parts = parts(desc);
     let of = |p: Part| parts.iter().find(|(q, _)| *q == p).map_or("", |(_, l)| l.trim());
     let print = parts.iter().find(|(q, _)| *q == Part::Print).and_then(|(_, l)| split_print(l));
-    let comment = of(Part::Comment);
-    let comment = comment.strip_prefix('(').and_then(|c| c.strip_suffix(')')).unwrap_or("");
+    let comment = split_comment(of(Part::Comment)).map_or("", |(c, _)| &c[1..c.len() - 1]);
     let line = print.map_or_else(|| of(Part::Identity), |(_, name)| name);
     let identity = quoted_name(line).unwrap_or(comment);
     let (name, id_comment, address) = split_id(identity);
@@ -493,12 +513,23 @@ pub fn trim_desc(desc: &str, show: &Show, intro: Option<&str>) -> String {
             }
             continue;
         }
+        if part == Part::Comment {
+            // An empty "()" says nothing; what follows it is the intro's.
+            let (c, rest) = split_comment(line).unwrap_or_default();
+            let lead = &line[..line.len() - line.trim_start().len()];
+            match (show.identity && c != "()", show.intro && intro.is_none() && !rest.is_empty()) {
+                (true, true) => out.push(line.to_string()),
+                (true, false) => out.push(format!("{lead}{c}")),
+                (false, true) => out.push(format!("{lead}{rest}")),
+                (false, false) => {}
+            }
+            continue;
+        }
         let shown = match part {
             Part::Note | Part::Other | Part::Print => true,
             Part::Intro => show.intro,
             Part::Identity => show.identity,
-            // An empty "()" says nothing.
-            Part::Comment => show.identity && line.trim() != "()",
+            Part::Comment => unreachable!("shown above"),
             Part::Key => show.key,
             Part::Created => show.created,
             // A detail with no value, such as an unset holder, says nothing.
@@ -673,6 +704,14 @@ mod tests {
         let named = add_name(&desc, "User <a@x>");
         assert_eq!(trim_desc(&named, &identity, None), "\"User <a@x>\"\n  (me@host)");
         assert_eq!(trim_desc(&named, &intro, Some("{identity}")), "User <a@x>");
+        // A translation's intro may go on after the comment (Turkish's).
+        let tr = format!("Lütfen\n  {fp}\n  (me@host) ssh anahtarı için giriniz");
+        assert_eq!(trim_desc(&tr, &identity, None), "  (me@host)");
+        assert_eq!(trim_desc(&tr, &intro, None), "Lütfen\n  ssh anahtarı için giriniz");
+        assert_eq!(trim_desc(&tr, &intro, Some("Unlock {identity}")), "Unlock me@host");
+        assert_eq!(trim_desc(&tr, &Show::default(), None), tr);
+        assert_eq!(split_comment("(a (b)) c"), Some(("(a (b))", "c")));
+        assert_eq!(split_comment("(a (b)"), Some(("(a (b)", "")));
         // The question after it, when asked to allow its use, stays.
         let confirm = format!("An ssh process requested the use of key\n  {fp}\n  (me@host)\nDo you want to allow this?");
         assert_eq!(trim_desc(&confirm, &none, None), "Do you want to allow this?");
