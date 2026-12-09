@@ -24,6 +24,7 @@ mod tmux;
 mod ui;
 
 use std::env;
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -37,6 +38,9 @@ speaks the pinentry protocol on stdin/stdout.
 
   pit answer             answer a prompt left waiting (pending = \"wait\"),
                          on this terminal
+
+  pit preview [NAME]     show a sample prompt with your settings; with no
+                         NAME, list the samples
 
 options:
   -h, --help             print this and exit
@@ -54,6 +58,9 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [flag, dir] if flag == "--ui" => tmux::ui_main(Path::new(dir)),
         [cmd] if cmd == "answer" => answer::main(),
+        [cmd] if cmd == "preview" => assuan::preview(None),
+        [cmd, name] if cmd == "preview" => assuan::preview(Some(name)),
+        [cmd, ..] if cmd == "preview" => Err(io::Error::other("usage: pit preview [NAME]")),
         [flag] if flag == "--help" || flag == "-h" => {
             print!("{HELP}");
             Ok(())

@@ -35,6 +35,13 @@
 
 - a graphical pinentry, when there's a display (see `[gui]` in `config.toml`)
 
+## preview
+
+`pit preview` lists sample prompts (a key, a wrong passphrase, a new
+passphrase, a card, ssh, a confirmation), and `pit preview NAME` shows one
+with your settings, one at a time: a popup in tmux, in place elsewhere.
+Nothing typed is kept, and no key or card is looked up.
+
 ## screenshots
 
 bar (default), along the bottom of the client:

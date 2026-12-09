@@ -133,15 +133,16 @@ fn shell_quote(s: &[u8]) -> String {
 
 /// Asks in a popup on `client`, running the `hook` command while it's up.
 /// None means the popup couldn't be shown.
-pub fn prompt(client: &Client, req: &Request, lay: &Layout, hook: Option<&str>) -> io::Result<Option<Outcome>> {
+/// With `notify`, other clients are told where the prompt went.
+pub fn prompt(client: &Client, req: &Request, lay: &Layout, hook: Option<&str>, notify: bool) -> io::Result<Option<Outcome>> {
     // In memory and ours alone: the request names the key and the command.
     let dir = sys::mkdtemp(&sys::runtime_dir()?)?;
-    let outcome = popup(client, req, lay, hook, &dir);
+    let outcome = popup(client, req, lay, hook, notify, &dir);
     let _ = fs::remove_dir_all(&dir);
     outcome
 }
 
-fn popup(client: &Client, req: &Request, lay: &Layout, hook_cmd: Option<&str>, dir: &Path) -> io::Result<Option<Outcome>> {
+fn popup(client: &Client, req: &Request, lay: &Layout, hook_cmd: Option<&str>, notify: bool, dir: &Path) -> io::Result<Option<Outcome>> {
     OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join("req"))?.write_all(req.encode().as_bytes())?;
     sys::mkfifo(&dir.join("resp"))?;
     sys::mkfifo(&dir.join("ctl"))?;
@@ -197,7 +198,9 @@ fn popup(client: &Client, req: &Request, lay: &Layout, hook_cmd: Option<&str>, d
                 // Only once it's really up, and without the origin: anyone
                 // looking at the screen can read a status line, and command
                 // lines can hold secrets.
-                notify_others(client, &req.title);
+                if notify {
+                    notify_others(client, &req.title);
+                }
                 hook = Some(Hook::open(hook_cmd, req, &format!("popup {}", client.tty)));
             }
             ready = true;
