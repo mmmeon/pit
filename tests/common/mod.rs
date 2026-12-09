@@ -606,6 +606,23 @@ impl Proxy {
                 }
             }
         }
+        // Listening before it's named to pit, which looks it up then. Not by
+        // connecting: that would make this process one of its clients.
+        let name = path.to_str().unwrap().to_string();
+        wait_until(
+            "proxy to listen",
+            || {
+                let table = fs::read_to_string("/proc/net/unix").ok()?;
+                table
+                    .lines()
+                    .any(|l| {
+                        let flags = l.split_whitespace().nth(3).and_then(|f| u32::from_str_radix(f, 16).ok());
+                        l.ends_with(&name) && flags.is_some_and(|f| f & 0x10000 != 0)
+                    })
+                    .then_some(())
+            },
+            String::new,
+        );
         Proxy { pid: pid as u32, path }
     }
 
