@@ -101,6 +101,18 @@ pub(crate) struct State {
     /// Every OPTION as sent, for a pinentry we hand the prompt to, but
     /// those naming a terminal: it mustn't fall back to one.
     options: Vec<String>,
+    /// Where the last prompt was shown. A retry after a wrong passphrase
+    /// goes there again, if it still can, not wherever is likeliest now.
+    place: Option<Place>,
+}
+
+/// Where a prompt was shown.
+#[derive(Clone, Debug, PartialEq)]
+enum Place {
+    /// In place on this terminal.
+    Tty(String),
+    /// In a popup on the tmux client attached from this terminal.
+    Popup(String),
 }
 
 impl State {
@@ -259,13 +271,29 @@ impl State {
             sys::line_mode(t.as_raw_fd()) && t.metadata().is_ok_and(|m| !origin::other_reader(m.rdev(), asker))
         };
         let outside = self.ttyname.as_deref().filter(|t| !tmux::owns_tty(t));
+        // A retry goes where the prompt was, on the same terms: a pane only
+        // with nothing full-screen showing, a client only if still attached.
+        let again = self.place.take();
+        let mut tty = None;
+        let mut client = None;
+        match &again {
+            Some(Place::Tty(t)) if outside.is_some() || (cfg.inline && tmux::pane_idle(t)) => {
+                tty = open(t).ok().filter(free);
+            }
+            Some(Place::Popup(c)) => client = tmux::client(c),
+            _ => {}
+        }
+        let again = tty.is_some() || client.is_some();
         // Only if nothing else has it, though: then the popup is better, and
         // it falls back to here.
-        let mut tty = outside.and_then(|t| open(t).ok()).filter(free);
+        if !again {
+            tty = outside.and_then(|t| open(t).ok()).filter(free);
+        }
         // In a pane, the command that asked may still have it to itself:
         // nothing else in the foreground, nothing on the screen. Then ask in
         // place, right under it, as on an ordinary terminal.
         if tty.is_none()
+            && !again
             && let (Some(t), Some(pid)) = (self.ttyname.as_deref(), owner)
             && cfg.inline
             && origin::in_foreground(pid, t)
@@ -278,13 +306,16 @@ impl State {
         // below may still do, and the error says so if none does.
         let mut no_popup = None;
         if tty.is_none()
-            && let Some(client) = tmux::find_client()
+            && let Some(client) = client.or_else(tmux::find_client)
         {
             req.style = cfg.style;
             let lay = ui::layout(&req, client.width.saturating_sub(4));
             req.width = lay.width;
             match tmux::prompt(&client, &req, &lay, cfg.hook.as_deref(), true) {
-                Ok(Some(outcome)) => return Ok(Ok(outcome)),
+                Ok(Some(outcome)) => {
+                    self.place = Some(Place::Popup(client.tty));
+                    return Ok(Ok(outcome));
+                }
                 Ok(None) => {}
                 Err(e) => no_popup = Some(e),
             }
@@ -348,6 +379,7 @@ impl State {
         req.style = Style::Bar;
         req.width = sys::winsize(tty.as_raw_fd()).map_or(78, |(cols, _)| cols).saturating_sub(2);
         let place = format!("inline {}", self.ttyname.as_deref().unwrap_or_default());
+        self.place = self.ttyname.clone().map(Place::Tty);
         let hook = Hook::open(cfg.hook.as_deref(), &req, &place);
         // Looked for again while the prompt is up: a reader that opens the
         // terminal only once it's its turn (ssh at the other end of a pipe).
@@ -465,6 +497,7 @@ pub(crate) fn handle(st: &mut State, cmd: &str, arg: &str, out: &mut impl Write)
                 default_ok: st.default_ok.take(),
                 default_cancel: st.default_cancel.take(),
                 default_prompt: st.default_prompt.take(),
+                place: st.place.take(),
                 display: st.display.take(),
                 options: std::mem::take(&mut st.options),
                 ..State::default()

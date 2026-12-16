@@ -54,6 +54,11 @@ pub fn find_client() -> Option<Client> {
     clients().into_iter().max_by_key(|(activity, _)| *activity).map(|(_, c)| c)
 }
 
+/// The client attached from `tty`, if it's still there and ours to ask on.
+pub fn client(tty: &str) -> Option<Client> {
+    clients().into_iter().map(|(_, c)| c).find(|c| c.tty == tty)
+}
+
 /// The attached clients that are ours to ask on, with their last activity
 /// time.
 fn clients() -> Vec<(u64, Client)> {

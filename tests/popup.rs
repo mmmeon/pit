@@ -786,3 +786,30 @@ fn full_screen_program_is_not_asked_when_the_popup_cant_show() {
     assert_eq!(err_code(&s.p.finish()), Some(ERR_NO_PIN_ENTRY));
     assert!(!s.tmux.run(&["capture-pane", "-p", "-t", &pane]).contains("PIN:"));
 }
+
+#[test]
+fn retry_after_a_wrong_passphrase_stays_on_its_client() {
+    require_tmux!();
+    let sb = Sandbox::new();
+    let tmux = Tmux::start(&sb);
+    let b = tmux.attach(30, 100);
+    let a = tmux.attach(30, 100);
+    // Activity is tracked in whole seconds.
+    thread::sleep(Duration::from_millis(1100));
+    b.pty.send("x");
+    let mut p = Pinentry::spawn(&sb, &[]);
+    p.start("GETPIN");
+    b.pty.wait_text("PIN:");
+    b.pty.send("wrong\r");
+    assert_eq!(p.finish(), ["D wrong", "OK"]);
+    b.pty.wait_gone("PIN:");
+    // Now `a` is the most recently active; the retry still belongs on `b`.
+    thread::sleep(Duration::from_millis(1100));
+    a.pty.send("y");
+    p.setup(&["SETERROR Bad passphrase"]);
+    p.start("GETPIN");
+    b.pty.wait_text("Bad passphrase");
+    assert!(!a.pty.text().contains("PIN:"));
+    b.pty.send("right\r");
+    assert_eq!(p.finish(), ["D right", "OK"]);
+}
