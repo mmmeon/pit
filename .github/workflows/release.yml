@@ -1,0 +1,109 @@
+# Releases pit when its tag is pushed: vVERSION, with VERSION the one in
+# Cargo.toml. Static Linux binaries, each with a build attestation that ties it
+# to this workflow and commit. Run by hand (Actions, "release") it only tests
+# and builds, and publishes nothing.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # runs the dependencies' code, so it gets no right to publish anything
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The tag is the crate's version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "the tag is $GITHUB_REF_NAME, Cargo.toml says $version"
+            exit 1
+          fi
+          echo "NAME=pit-$version-$ARCH-linux" >> "$GITHUB_ENV"
+
+      - name: Install the toolchain and what the tests use
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          sudo apt-get update -q
+          sudo apt-get install -qy tmux gnupg openssh-client
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Pack
+        run: |
+          bin=target/$TARGET/release/pit
+          if readelf -d "$bin" | grep -q NEEDED; then echo "not a static binary"; exit 1; fi
+          mkdir -p "$NAME" out
+          cp "$bin" LICENSE readme.md config.toml "$NAME/"
+          tar -czf "out/$NAME.tar.gz" --owner=0 --group=0 "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write # the attestation's signing certificate
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: List the checksums
+        run: cd release && sha256sum *.tar.gz > SHA256SUMS
+
+      - name: Attest the build
+        uses: actions/attest@v4
+        with:
+          subject-path: release/*.tar.gz
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Static Linux binaries for x86_64 and aarch64. Check a download with:"
+            echo
+            echo "    gh attestation verify --repo $GITHUB_REPOSITORY FILE"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "pit ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
